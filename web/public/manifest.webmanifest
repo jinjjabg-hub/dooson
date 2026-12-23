@@ -1,0 +1,22 @@
+{
+  "name": "두손 · 1인 샵 예약",
+  "short_name": "두손",
+  "description": "말로, 캡처로 예약을 넣고 부재중 전화에 예약 링크를 보내는 1인 뷰티샵 예약표",
+  "lang": "ko",
+  "id": "/app/",
+  "start_url": "/app/",
+  "scope": "/app/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#fafaf9",
+  "theme_color": "#fafaf9",
+  "icons": [
+    { "src": "/app/icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/app/icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/app/icons/maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "shortcuts": [
+    { "name": "예약표", "url": "/app/schedule" },
+    { "name": "고객", "url": "/app/customers" }
+  ]
+}

@@ -1,0 +1,41 @@
+{
+  "name": "dooson",
+  "version": "0.1.0",
+  "private": true,
+  "description": "두손 — 1인 뷰티샵 예약 앱 (말로 예약, 예약표, 부재중 문자, 웹 예약)",
+  "type": "module",
+  "engines": {
+    "node": ">=22.18"
+  },
+  "scripts": {
+    "dev": "node scripts/dev.ts",
+    "build": "vite build",
+    "start": "node --env-file-if-exists=.env server/index.ts",
+    "test": "vitest run",
+    "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p web/tsconfig.json --noEmit",
+    "eval:parse": "node --env-file-if-exists=.env scripts/eval-parse.ts",
+    "admin": "node --env-file-if-exists=.env scripts/admin.ts"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.25.0",
+    "@hono/node-server": "^2.1.13",
+    "better-sqlite3": "^13.2.0",
+    "hono": "^5.0.5",
+    "read-excel-file": "^9.3.32",
+    "web-push": "^4.0.0",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/better-sqlite3": "^9.6.0",
+    "@types/node": "^26.6.12",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@types/web-push": "^3.6.4",
+    "@vitejs/plugin-react": "^6.4.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.5",
+    "vitest": "^5.1.2"
+  }
+}
