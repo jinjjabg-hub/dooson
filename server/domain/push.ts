@@ -1,7 +1,7 @@
 // 웹 푸시 알림. 직원이 예약을 넣거나 웹 예약 신청·부재중 전화가 오면 원장 폰에 바로 뜬다.
 // VAPID 키가 환경 변수에 없으면 처음 켤 때 만들어 DB(app_kv)에 둔다.
 
-import webpush from "web-push";
+import * as webpush from "web-push";
 import type { DB } from "../db/index.ts";
 import type { Config } from "../config.ts";
 

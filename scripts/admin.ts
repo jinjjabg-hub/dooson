@@ -2,7 +2,10 @@
 //   npm run admin -- list                               샵과 계정 목록
 //   npm run admin -- reset-password <아이디> <새비밀번호>   비밀번호를 잊었을 때
 //   npm run admin -- vapid                              푸시 알림 공개키 보기
+//   npm run admin -- backup [파일]                       DB 백업(서버가 켜져 있어도 됨)
 
+import { mkdirSync } from "node:fs";
+import { dirname } from "node:path";
 import { loadConfig } from "../server/config.ts";
 import { openDb } from "../server/db/index.ts";
 import { resetPassword } from "../server/domain/users.ts";
@@ -49,7 +52,14 @@ switch (cmd) {
     console.log(row ? `공개키: ${(JSON.parse(row.value) as { publicKey: string }).publicKey}` : "아직 키가 없어요. 서버를 한 번 켜면 만들어져요.");
     break;
   }
+  case "backup": {
+    const target = args[0] ?? `data/backup/dooson-${new Date().toISOString().slice(0, 10)}.db`;
+    mkdirSync(dirname(target), { recursive: true });
+    await db.backup(target);
+    console.log(`백업했어요: ${target}`);
+    break;
+  }
   default:
-    console.log("명령: list | reset-password <아이디> <새비밀번호> | vapid");
+    console.log("명령: list | reset-password <아이디> <새비밀번호> | vapid | backup [파일]");
 }
 db.close();

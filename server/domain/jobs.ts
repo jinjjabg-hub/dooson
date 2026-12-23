@@ -3,6 +3,7 @@
 import { addDays, localToIso } from "../../shared/time.ts";
 import { allBranches, branchNow, type BranchRow } from "./branches.ts";
 import type { Deps } from "./deps.ts";
+import { deleteCustomer } from "./customers.ts";
 import { RES_SELECT, type ResRow } from "./reservationView.ts";
 import { sendBookingSms } from "./reservations.ts";
 
@@ -58,6 +59,41 @@ export function cleanup(deps: Deps): void {
   deps.db.prepare("DELETE FROM sessions WHERE expires_at < ?").run(new Date(nowMs).toISOString());
 }
 
+/** 개인정보 처리 안내의 약속: 마지막 방문·예약(또는 메모)로부터 3년이 지나면 고객 정보를 지운다. */
+export const KEEP_YEARS = 3;
+
+export function purgeExpired(deps: Deps): number {
+  const cutoffIso = new Date(deps.now().getTime() - KEEP_YEARS * 365.25 * 86_400_000).toISOString();
+  // 예약 시각(start_at)은 지점 현지 시각 글자다. 3년 기준에서 몇 시간 차이는 상관없어서 그대로 비교한다.
+  const cutoffLocal = cutoffIso.slice(0, 16);
+  const stale = deps.db
+    .prepare(
+      `SELECT c.id, c.branch_id FROM customers c
+       WHERE c.created_at < ?
+         AND NOT EXISTS (SELECT 1 FROM reservations r WHERE r.customer_id = c.id AND (r.start_at >= ? OR r.created_at >= ?))
+         AND NOT EXISTS (SELECT 1 FROM customer_notes n WHERE n.customer_id = c.id AND n.created_at >= ?)`,
+    )
+    .all(cutoffIso, cutoffLocal, cutoffIso, cutoffIso) as { id: number; branch_id: number }[];
+  for (const c of stale) deleteCustomer(deps, c.branch_id, c.id);
+  // 고객 카드 없이 남은 기록(거절한 웹 신청 등)도 같은 기준으로 지운다.
+  deps.db
+    .prepare(
+      `UPDATE reservations SET customer_name = '삭제된 고객', customer_phone = NULL, memo = '', raw_text = NULL, parse_json = NULL
+       WHERE customer_id IS NULL AND customer_phone IS NOT NULL
+         AND ((start_at IS NOT NULL AND start_at < ?) OR (start_at IS NULL AND created_at < ?))`,
+    )
+    .run(cutoffLocal, cutoffIso);
+  deps.db.prepare("DELETE FROM missed_calls WHERE called_at < ?").run(cutoffIso);
+  deps.db.prepare("DELETE FROM inquiries WHERE created_at < ?").run(cutoffIso);
+  deps.db
+    .prepare("UPDATE messages SET to_phone = substr(to_phone, 1, 3) || '****' || substr(to_phone, -4), body = '' WHERE created_at < ? AND body <> ''")
+    .run(cutoffIso);
+  return stale.length;
+}
+
+const PURGE_EVERY_MS = 6 * 3_600_000;
+let lastPurgeMs = -Infinity;
+
 export async function runJobs(deps: Deps): Promise<void> {
   for (const branch of allBranches(deps.db)) {
     try {
@@ -68,6 +104,12 @@ export async function runJobs(deps: Deps): Promise<void> {
     }
   }
   cleanup(deps);
+  const nowMs = deps.now().getTime();
+  if (nowMs - lastPurgeMs >= PURGE_EVERY_MS) {
+    lastPurgeMs = nowMs;
+    const n = purgeExpired(deps);
+    if (n) console.log(`[작업] 보관 기간(${KEEP_YEARS}년)이 지난 고객 ${n}명을 지웠어요.`);
+  }
 }
 
 export function startScheduler(deps: Deps, intervalMs = 60_000): () => void {

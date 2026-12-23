@@ -53,6 +53,8 @@ export interface BranchInfo {
   hours: WeekHours;
   slotMinutes: number;
   bookingUrl: string;
+  /** 웹 예약을 확정할 때 확정 문자를 보내는 게 기본인지 */
+  confirmSmsDefault: boolean;
 }
 
 /** 원장만 보는 설정 */
@@ -68,7 +70,6 @@ export interface BranchSettings extends BranchInfo {
   reminderEnabled: boolean;
   reminderTime: string;
   reminderTemplate: string;
-  confirmSmsDefault: boolean;
   confirmTemplate: string;
   hookUrl: string;
 }
@@ -120,6 +121,11 @@ export interface ParseMeta {
   unsure: ParseField[];
   customerCandidates: CustomerCandidate[];
   note: string | null;
+  /** 들은 날짜·시각. 하나만 들었을 때도 확인 카드에 채워 두려고 따로 둔다. */
+  date: string | null;
+  time: string | null;
+  /** 들은 시술이 메뉴에 없을 때 그 말 */
+  serviceText: string | null;
 }
 
 export interface Reservation {

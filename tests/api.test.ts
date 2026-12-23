@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { runJobs } from "../server/domain/jobs.ts";
+import { purgeExpired, runJobs } from "../server/domain/jobs.ts";
 import type { AiResult, Extractor } from "../server/parse/ai.ts";
 import { menuId, OWNER, testServer, withShop, type Client } from "./helpers.ts";
 
@@ -108,6 +108,20 @@ describe("말로 예약 → 확인 → 확정", () => {
     const again = await owner.post("/api/parse", { source: "voice", text: "김민지 다음주 화요일 두시 리터치" });
     expect(again.body.customerId).toBe(customers.body[0].id);
     expect(again.body.parse.customerCandidates).toHaveLength(1);
+  });
+
+  it("시간을 못 들어도 들은 날짜는 남기고, 고칠 때 겹침을 미리 알려 준다", async () => {
+    const t = testServer();
+    const { owner, boot } = await withShop(t);
+    const draft = await owner.post("/api/parse", { source: "voice", text: "김민지 내일 속눈썹 연장" });
+    expect(draft.body.startAt).toBeNull();
+    expect(draft.body.parse).toMatchObject({ missing: ["time"], date: "2026-12-24", time: null });
+
+    await owner.post("/api/reservations", booking({ name: "박서연", menuItemId: menuId(boot, "속눈썹 펌") }));
+    const hit = await owner.get(`/api/overlaps?date=2026-12-24&time=14:30&durationMin=60&excludeId=${draft.body.id}`);
+    expect(hit.body).toMatchObject([{ kind: "reservation", label: "박서연 · 속눈썹 펌", startAt: "2026-12-24T15:00" }]);
+    expect((await owner.get("/api/overlaps?date=2026-12-24&time=13:00&durationMin=60")).body).toEqual([]);
+    expect((await owner.get("/api/overlaps?date=2026-12-24&time=25:00")).status).toBe(400);
   });
 
   it("고객 기록(메모)은 고객 카드로 옮긴다", async () => {
@@ -435,5 +449,30 @@ describe("고객 명단 가져오기", () => {
     expect((await owner.del(`/api/customers/${r.body.reservation.customerId}`)).status).toBe(200);
     const after = (await owner.get(`/api/reservations/${r.body.reservation.id}`)).body;
     expect(after).toMatchObject({ customerName: "삭제된 고객", customerPhone: null, customerId: null });
+  });
+});
+
+describe("보관 기간", () => {
+  it("마지막 예약에서 3년이 지난 고객만 지우고, 최근 고객은 남긴다", async () => {
+    const t = testServer();
+    const { owner, boot } = await withShop(t);
+    const m = menuId(boot, "속눈썹 연장");
+    const old = await owner.post("/api/reservations", booking({ name: "오래된손님", phone: "010-1111-0000", date: "2026-12-24", menuItemId: m }));
+    await owner.post("/api/reservations", booking({ name: "최근손님", phone: "010-2222-0000", date: "2029-12-01", time: "11:00", menuItemId: m }));
+    await owner.post("/api/missed-calls", { phone: "010-3333-0000", send: false });
+
+    t.setNow("2029-12-20T05:00:00Z"); // 첫 예약에서 3년이 아직 안 됐다
+    expect(purgeExpired(t.deps)).toBe(0);
+
+    t.setNow("2030-01-10T05:00:00Z"); // 3년 지남
+    expect(purgeExpired(t.deps)).toBe(1);
+    // 3년이 지나 로그인도 끝났으니 DB를 바로 본다.
+    const db = t.deps.db;
+    expect(db.prepare("SELECT name FROM customers").all()).toEqual([{ name: "최근손님" }]);
+    expect(db.prepare("SELECT customer_name, customer_phone FROM reservations WHERE id = ?").get(old.body.reservation.id)).toEqual({
+      customer_name: "삭제된 고객",
+      customer_phone: null,
+    });
+    expect(db.prepare("SELECT COUNT(*) AS n FROM missed_calls").get()).toEqual({ n: 0 });
   });
 });

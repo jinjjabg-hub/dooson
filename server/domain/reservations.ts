@@ -96,6 +96,9 @@ export async function createDraft(deps: Deps, user: UserRow, branch: BranchRow, 
     unsure: d.unsure,
     customerCandidates: candidates,
     note: d.note,
+    date: d.date,
+    time: d.time,
+    serviceText: item ? null : d.serviceText,
   };
   const ts = nowIso(deps);
   const id = Number(

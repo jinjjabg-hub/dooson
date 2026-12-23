@@ -4,7 +4,8 @@ import { Hono } from "hono";
 import { getCookie } from "hono/cookie";
 import { z } from "zod";
 import type { Bootstrap } from "../../shared/types.ts";
-import { formatShortDateKo } from "../../shared/time.ts";
+import { addMinutes, formatShortDateKo, isValidDate, isValidTime } from "../../shared/time.ts";
+import { normalizePhone } from "../../shared/phone.ts";
 import { renderTemplate } from "../../shared/sms.ts";
 import {
   bookingUrl,
@@ -50,6 +51,7 @@ import {
   todayData,
   updateReservation,
 } from "../domain/reservations.ts";
+import { overlapsFor } from "../domain/reservationView.ts";
 import { changePassword, createStaff, listUsers, login, logout, toMe, toStaff, updateStaff } from "../domain/users.ts";
 import {
   clearSessionCookie,
@@ -201,6 +203,20 @@ export function apiRoutes(deps: Deps, limiter: RateLimiter): Hono<AppEnv> {
     return c.json(scheduleData(deps, c.get("branch"), from, to));
   });
 
+  /** 확인 카드에서 날짜·시간·담당을 바꿀 때 겹침을 미리 본다. */
+  api.get("/overlaps", (c) => {
+    const date = c.req.query("date") ?? "";
+    const time = c.req.query("time") ?? "";
+    const duration = Number(c.req.query("durationMin") ?? 60);
+    if (!isValidDate(date) || !isValidTime(time) || !Number.isInteger(duration) || duration < 5 || duration > 720) {
+      throw new AppError(400, "날짜와 시간을 확인해 주세요.");
+    }
+    const staffId = Number(c.req.query("staffId")) || null;
+    const excludeId = Number(c.req.query("excludeId")) || null;
+    const startAt = `${date}T${time}`;
+    return c.json(overlapsFor(deps.db, c.get("branch").id, { excludeId, staffId, startAt, endAt: addMinutes(startAt, duration) }));
+  });
+
   api.get("/reservations/:id", (c) => c.json(getReservation(deps, c.get("branch"), intParam(c, "id"))));
 
   api.post("/reservations", async (c) => {
@@ -279,9 +295,17 @@ export function apiRoutes(deps: Deps, limiter: RateLimiter): Hono<AppEnv> {
 
   api.get("/customers", (c) => c.json(searchCustomers(deps, c.get("branch"), c.req.query("q") ?? "")));
 
-  api.get("/customers/candidates", (c) =>
-    c.json(findCandidates(deps.db, c.get("branch").id, { name: c.req.query("name") || null, phone: c.req.query("phone") || null })),
-  );
+  api.get("/customers/candidates", (c) => {
+    const raw = c.req.query("phone") ?? "";
+    const digits = raw.replace(/\D/g, "");
+    return c.json(
+      findCandidates(deps.db, c.get("branch").id, {
+        name: c.req.query("name")?.trim() || null,
+        phone: normalizePhone(raw),
+        phoneTail: digits.length >= 4 ? digits.slice(-4) : null,
+      }),
+    );
+  });
 
   api.post("/customers", async (c) => {
     const body = await readJson(c, z.object({ name: z.string().max(100), phone: z.string().max(40).nullable().optional() }));

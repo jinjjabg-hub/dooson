@@ -89,6 +89,7 @@ export function branchInfo(config: Config, b: BranchRow): BranchInfo {
     hours: branchHours(b),
     slotMinutes: b.slot_minutes,
     bookingUrl: bookingUrl(config, b),
+    confirmSmsDefault: !!b.confirm_sms_default,
   };
 }
 
@@ -106,7 +107,6 @@ export function branchSettings(config: Config, b: BranchRow): BranchSettings {
     reminderEnabled: !!b.reminder_enabled,
     reminderTime: b.reminder_time,
     reminderTemplate: b.reminder_template,
-    confirmSmsDefault: !!b.confirm_sms_default,
     confirmTemplate: b.confirm_template,
     hookUrl: `${config.publicUrl}/hooks/missed-call/${b.hook_token}`,
   };

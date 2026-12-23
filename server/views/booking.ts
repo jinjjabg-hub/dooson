@@ -3,7 +3,7 @@
 import { html } from "hono/html";
 import type { WeekHours } from "../../shared/types.ts";
 import { formatPhone } from "../../shared/phone.ts";
-import { formatDateKo, formatShortDateKo, formatTimeKo, startOfWeek, toMinutes, WEEKDAYS_KO, weekdayOf } from "../../shared/time.ts";
+import { formatDateKo, formatShortDateKo, formatTimeKo, toMinutes, WEEKDAYS_KO, weekdayOf } from "../../shared/time.ts";
 import { layout, type Html } from "./layout.ts";
 
 export interface ShopView {
@@ -116,12 +116,9 @@ function steps(active: 1 | 2 | 3): Html {
 }
 
 export function datePage(shop: ShopView, service: ServiceView, days: { date: string; count: number }[], selected: string | null, slots: string[] | null): Html {
-  const byWeek = new Map<string, { date: string; count: number }[]>();
-  for (const d of days) {
-    const wk = startOfWeek(d.date);
-    if (!byWeek.has(wk)) byWeek.set(wk, []);
-    byWeek.get(wk)!.push(d);
-  }
+  // 달력처럼 일요일부터 7칸. 첫 주 앞과 마지막 주 뒤는 빈칸.
+  const lead = days.length ? weekdayOf(days[0].date) : 0;
+  const tail = (7 - ((lead + days.length) % 7)) % 7;
   const base = `/b/${shop.slug}/book?m=${service.id}`;
   const am = (slots ?? []).filter((t) => toMinutes(t) < 12 * 60);
   const pm = (slots ?? []).filter((t) => toMinutes(t) >= 12 * 60);
@@ -135,22 +132,26 @@ export function datePage(shop: ShopView, service: ServiceView, days: { date: str
       <h1>${service.name}</h1>
       <p class="sub">${duration(service.durationMin)}${service.price !== null ? ` · ${won(service.price)}` : ""}</p>
       <h2>날짜</h2>
-      ${[...byWeek.values()].map(
-        (week) => html`<div class="grid" style="margin-bottom:8px">
-          ${week.map((d) => {
-            const label = html`${formatShortDateKo(d.date).replace(/\(.\)$/, "")}<small>${WEEKDAYS_KO[weekdayOf(d.date)]}요일</small>`;
-            if (d.count === 0) return html`<span class="chip off" aria-disabled="true">${label}</span>`;
-            return html`<a class="chip ${d.date === selected ? "on" : ""}" href="${base}&d=${d.date}#times">${label}</a>`;
-          })}
-        </div>`,
-      )}
+      <div class="cal" role="group" aria-label="날짜 고르기">
+        ${WEEKDAYS_KO.map((w, i) => html`<span class="wd${i === 0 ? " sun" : ""}" aria-hidden="true">${w}</span>`)}
+        ${Array.from({ length: lead }, () => html`<span></span>`)}
+        ${days.map((d, i) => {
+          const day = Number(d.date.slice(8, 10));
+          const top = i === 0 ? "오늘" : day === 1 ? `${Number(d.date.slice(5, 7))}월` : "";
+          const name = `${formatShortDateKo(d.date)}`;
+          const inner = html`<small>${top}</small>${day}`;
+          if (d.count === 0) return html`<span class="d off" aria-label="${name} 예약 불가">${inner}</span>`;
+          return html`<a class="d${d.date === selected ? " on" : ""}" href="${base}&d=${d.date}#times" aria-label="${name}"${d.date === selected ? html` aria-current="date"` : ""}>${inner}</a>`;
+        })}
+        ${Array.from({ length: tail }, () => html`<span></span>`)}
+      </div>
       ${selected
         ? html`<h2 id="times">${formatDateKo(selected)} 시간</h2>
             ${slots && slots.length
               ? html`${am.length ? html`<p class="daygroup">오전</p>${slotGrid(am)}` : ""}
                 ${pm.length ? html`<p class="daygroup">오후</p>${slotGrid(pm)}` : ""}`
               : html`<p class="sub">이 날은 예약할 수 있는 시간이 없어요. 다른 날을 골라 주세요.</p>`}`
-        : html`<p class="sub">점선으로 된 날은 쉬는 날이거나 예약이 다 찼어요.</p>`}
+        : html`<p class="sub" style="margin-top:12px">흐린 날은 쉬는 날이거나 예약이 다 찼어요.</p>`}
       ${footer(shop)}`,
   );
 }
@@ -295,7 +296,7 @@ export function privacyPage(shop: ShopView, aiEnabled: boolean): Html {
         <p style="margin-top:12px"><strong>쓰는 곳</strong><br />예약 확인, 예약 안내·변경 연락, 시술 기록 관리</p>
         <p style="margin-top:12px"><strong>보관 기간</strong><br />마지막 방문 또는 예약일로부터 3년. 지워 달라고 하시면 바로 지웁니다.</p>
         <p style="margin-top:12px"><strong>맡기는 곳</strong><br />문자 발송: 솔라피(휴대폰 번호, 문자 내용)${aiEnabled
-          ? html`<br />예약 내용 정리: Anthropic(미국) — 샵이 예약을 입력할 때 예약 문장을 AI로 정리하며, 정리한 뒤 원문은 보관하지 않습니다.`
+          ? html`<br />예약 내용 정리(국외 이전): Anthropic, PBC(미국) — 샵이 말·문자 캡처로 예약을 넣을 때마다 그 문장이나 사진을 암호화된 통신으로 보내 날짜·시간·이름을 읽게 합니다. Anthropic은 받은 내용을 정해진 기간(현재 30일) 보관한 뒤 지우고, 샵 앱은 예약을 확정하면 원문을 지웁니다.`
           : ""}</p>
         <p style="margin-top:12px"><strong>동의하지 않을 권리</strong><br />동의하지 않으셔도 되며, 이 경우 전화로 예약하실 수 있습니다.</p>
         <p style="margin-top:12px"><strong>문의·삭제 요청</strong><br />${shop.phone ? formatPhone(shop.phone) : "샵에 직접 연락해 주세요."}</p>

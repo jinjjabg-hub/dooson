@@ -112,6 +112,29 @@ export function blockRows(db: DB, branchId: number, from: string, to: string): T
   ).map((b) => ({ id: b.id, staffId: b.staff_id, startAt: b.start_at, endAt: b.end_at, reason: b.reason }));
 }
 
+/** 고치는 중인 시간이 다른 예약·막은 시간과 겹치는지. 확인 카드에서 시간을 바꿀 때 쓴다. */
+export function overlapsFor(
+  db: DB,
+  branchId: number,
+  span: { excludeId: number | null; staffId: number | null; startAt: string; endAt: string },
+): OverlapInfo[] {
+  const single = singleProviderId(db, branchId) !== null;
+  const hits: OverlapInfo[] = [];
+  const rows = db
+    .prepare(`${RES_SELECT} WHERE r.branch_id = ? AND r.status IN (${ACTIVE.map(() => "?").join(",")}) AND r.start_at < ? AND r.end_at > ? ORDER BY r.start_at`)
+    .all(branchId, ...ACTIVE, span.endAt, span.startAt) as ResRow[];
+  for (const o of rows) {
+    if (o.id === span.excludeId || !sameResource(span.staffId, o.staff_id, single)) continue;
+    hits.push({ id: o.id, kind: "reservation", label: `${o.c_name ?? "이름 없음"} · ${serviceNameOf(o) ?? "시술"}`, startAt: o.start_at!, endAt: o.end_at! });
+  }
+  for (const b of blockRows(db, branchId, span.startAt, span.endAt)) {
+    if (b.staffId === null || sameResource(span.staffId, b.staffId, single)) {
+      hits.push({ id: b.id, kind: "block", label: b.reason || "막은 시간", startAt: b.startAt, endAt: b.endAt });
+    }
+  }
+  return hits;
+}
+
 /** 예약 목록에 겹침 정보를 붙여 돌려준다. 확인 대기·확정 예약만 검사한다. */
 export function withOverlaps(db: DB, branchId: number, rows: ResRow[]): Reservation[] {
   const timed = rows.filter((r) => r.start_at && r.end_at && CHECKED.has(r.status));

@@ -36,6 +36,16 @@ a.chip:hover{border-color:var(--accent)}
 .chip.on small{color:#fde9dc}
 .chip.off{color:var(--mute);border-style:dashed}
 .chip.off small{color:var(--mute)}
+.cal{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px}
+.cal .wd{text-align:center;font-size:12px;color:var(--sub);padding:2px 0 4px}
+.cal .wd.sun{color:#be123c}
+.cal .d{display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:52px;border-radius:12px;border:1px solid var(--line);background:var(--card);color:inherit;text-decoration:none;font-weight:600;font-size:16px;font-variant-numeric:tabular-nums;line-height:1.2}
+.cal .d small{display:block;min-height:13px;font-size:10px;font-weight:500;color:var(--accent);line-height:1.3}
+.cal a.d:hover{border-color:var(--accent)}
+.cal .d.off{border-color:transparent;background:transparent;color:var(--mute);font-weight:400}
+.cal .d.off small{color:var(--mute)}
+.cal .d.on{background:var(--accent);border-color:var(--accent);color:#fff}
+.cal .d.on small{color:#fde9dc}
 .hours{display:grid;grid-template-columns:auto 1fr;gap:4px 16px;margin:0}
 .hours dt{color:var(--sub)}
 .hours dd{margin:0}

@@ -1,7 +1,7 @@
 // 말로 예약 인식률을 잰다.
 //   npm run eval:parse                      → eval/voice-samples.json, 규칙만
 //   npm run eval:parse -- 내파일.json        → 다른 문장 파일
-//   npm run eval:parse -- --ai              → 규칙으로 부족할 때 AI도 쓴다 (ANTHROPIC_API_KEY 필요, 비용 발생)
+//   npm run eval:parse -- --ai              → 규칙으로 부족할 때 AI도 쓴다 (AI 켜기 필요, 비용 발생)
 //
 // 통과 기준(개발 기획서): 실제 문장 30개 중 27개가 이름·날짜·시간·시술 모두 맞을 것.
 
@@ -32,7 +32,7 @@ const data = JSON.parse(readFileSync(file, "utf8")) as SampleFile;
 
 const config = loadConfig();
 if (useAi && !config.ai.enabled) {
-  console.error("--ai를 쓰려면 ANTHROPIC_API_KEY를 설정하세요.");
+  console.error("--ai를 쓰려면 ANTHROPIC_API_KEY를 넣거나, `ant auth login` 후 AI_ENABLED=1을 설정하세요.");
   process.exit(1);
 }
 

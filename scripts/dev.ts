@@ -14,7 +14,7 @@ function run(name: string, cmd: string, args: string[], env: NodeJS.ProcessEnv =
   children.push(child);
 }
 
-run("서버", process.execPath, ["--watch", "server/index.ts"], { SERVE_APP: "0", PUBLIC_URL: process.env.PUBLIC_URL ?? "http://localhost:5173" });
+run("서버", process.execPath, ["--env-file-if-exists=.env", "--watch", "server/index.ts"], { SERVE_APP: "0", PUBLIC_URL: process.env.PUBLIC_URL ?? "http://localhost:5173" });
 run("앱", process.execPath, ["node_modules/vite/bin/vite.js"]);
 
 for (const sig of ["SIGINT", "SIGTERM"] as const) {
