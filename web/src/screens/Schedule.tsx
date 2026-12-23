@@ -44,7 +44,9 @@ export function Schedule() {
   const dayRes = byDay.get(selected) ?? [];
   const dayBlocks = (data?.blocks ?? []).filter((b) => b.startAt < `${addDays(selected, 1)}T00:00` && b.endAt > `${selected}T00:00`);
   const allDay = dayBlocks.filter((b) => b.startAt <= `${selected}T00:00` && b.endAt >= `${addDays(selected, 1)}T00:00`);
-  const [y, m] = weekStart.split("-").map(Number);
+  const m = Number(weekStart.slice(5, 7));
+  // 시간표를 내려도 무슨 날인지 보이게, 붙어 있는 머리글에 고른 날을 쓴다.
+  const selectedYear = selected.slice(0, 4) !== today.slice(0, 4) ? `${Number(selected.slice(0, 4))}년 ` : "";
   const endDay = Number(weekEnd.slice(8));
   const endMonth = Number(weekEnd.slice(5, 7));
 
@@ -52,7 +54,7 @@ export function Schedule() {
     <>
       <ScreenHead
         title="예약표"
-        sub={`${y}년 ${m}월`}
+        sub={`${selectedYear}${formatDateKo(selected)}`}
         actions={
           selected !== today ? (
             <button className="btn sm" onClick={() => setSelected(today)}>
