@@ -645,7 +645,7 @@ const MEMO_VERB_RE = /(?:온대|온다|오신대|오신다|오세요|올게|온�
 
 function leftoverMemo(rest: string): string {
   const tokens = rest
-    .replace(/[,!?~·:()\[\]]+|(?<!\d)\.|\.(?!\d)/g, " ")
+    .replace(/[,!?~·:()\[\]/|]+|(?<!\d)\.|\.(?!\d)/g, " ")
     .split(/\s+/)
     .filter(Boolean)
     .filter((t) => !MEMO_DROP.has(t) && !MEMO_VERB_RE.test(t) && !VERB_ENDING_RE.test(t))
@@ -684,24 +684,50 @@ const LABELS: { field: "name" | "phone" | "datetime" | "service" | "memo" | "sta
   { field: "staff", keys: ["담당자", "담당디자이너", "디자이너", "담당"] },
 ];
 
-const LABEL_LINE_RE = /^\s*(?:[-*•■□▶▷◆◇○●※]\s*)?\[?([가-힣A-Za-z\s]{1,12}?)\]?\s*[:：]\s*(.+)$/;
+type LabelField = (typeof LABELS)[number]["field"];
 
-function parseLabeled(text: string): Partial<Record<(typeof LABELS)[number]["field"], string>> | null {
-  const out: Partial<Record<(typeof LABELS)[number]["field"], string>> = {};
+/** 라벨 낱말. 긴 것부터 맞춰 본다('상품명'이 '상품'보다 먼저). */
+const LABEL_KEYS = LABELS.flatMap((l) => l.keys.map((key) => ({ key, field: l.field }))).sort((a, b) => b.key.length - a.key.length);
+const LABEL_FIELD = new Map(LABEL_KEYS.map(({ key, field }) => [key, field]));
+// 한 줄에 라벨이 여럿 있어도('예약자: 강예린 / 연락처: 010…') 각각 찾는다. '[네이버 예약]' 같은 머리말 뒤에 와도 된다.
+const INLINE_LABEL_RE = new RegExp(
+  `(?<![가-힣A-Za-z])\\[?(${LABEL_KEYS.map(({ key }) => [...key].join("\\s?")).join("|")})\\]?\\s*[:：]`,
+  "g",
+);
+const VALUE_TRIM_RE = /^[\s/|,·]+|[\s/|,·]+$/g;
+
+// 라벨 낱말은 이름이 아니다('예약자: …'에서 '예약자'를 이름으로 읽지 않게)
+for (const { key } of LABEL_KEYS) {
+  if (key.length >= 2 && key.length <= 4) NOT_NAMES.add(key);
+  MEMO_DROP.add(key);
+}
+
+function parseLabeled(text: string): Partial<Record<LabelField, string>> | null {
+  const out: Partial<Record<LabelField, string>> = {};
   let count = 0;
   for (const line of text.split("\n")) {
-    const m = LABEL_LINE_RE.exec(line);
-    if (!m) continue;
-    const label = m[1].replace(/\s+/g, "");
-    const entry = LABELS.find((l) => l.keys.includes(label));
-    if (!entry) continue;
-    const value = m[2].trim();
-    if (!value) continue;
-    if (entry.field === "datetime" && out.datetime) out.datetime += " " + value;
-    else if (!out[entry.field]) out[entry.field] = value;
-    count++;
+    const hits = [...line.matchAll(INLINE_LABEL_RE)];
+    hits.forEach((m, i) => {
+      const field = LABEL_FIELD.get(m[1].replace(/\s+/g, ""));
+      if (!field) return;
+      const end = i + 1 < hits.length ? hits[i + 1].index : line.length;
+      const value = line.slice(m.index + m[0].length, end).replace(VALUE_TRIM_RE, "");
+      if (!value) return;
+      if (field === "datetime" && out.datetime) out.datetime += " " + value;
+      else if (!out[field]) out[field] = value;
+      count++;
+    });
   }
   return count >= 2 ? out : null;
+}
+
+/** 이름 칸 값에서 이름만 남긴다. '강예린 / 010-…', '최수아님 (첫방문)' → 이름. 이름 같지 않으면 null. */
+function labeledName(value: string): string | null {
+  const head = value.replace(/\(.*?\)|\[.*?\]/g, " ").split(/[/|,·\d]/)[0];
+  const name = head.trim().replace(/\s+(님|씨|고객님|고객|회원님)$/, "$1").replace(NAME_SUFFIX_RE, "$1").trim();
+  if (!/^(?:[가-힣]{2,5}|[A-Za-z][A-Za-z\s]{1,29})$/.test(name)) return null;
+  if (NOT_NAMES.has(name)) return null;
+  return name;
 }
 
 // ---------------------------------------------------------------- 전체
@@ -788,11 +814,11 @@ export function parseBookingText(input: string, ctx: ParseContext): RuleParse {
     const core = extractCore(sp, ctx);
     // 라벨에서 못 찾은 것은 글 전체에서 다시 찾는다
     const whole = new Spans(text);
-    const fallback = !core.date || !core.time || !core.menuHit ? extractCore(whole, ctx) : null;
+    const fallback = !core.date || !core.time || !core.menuHit || !core.phone.phone ? extractCore(whole, ctx) : null;
     const { date, time } = finishDateTime(core.date ?? fallback?.date ?? null, core.time ?? fallback?.time ?? null, ctx, unsure);
     const menuHit = core.menuHit ?? fallback?.menuHit ?? null;
     if (menuHit?.unsure) unsure.add("service");
-    let name = labeled.name ? labeled.name.replace(/\(.*?\)/g, "").replace(NAME_SUFFIX_RE, "$1").trim() : null;
+    let name = labeled.name ? labeledName(labeled.name) : null;
     if (!name) {
       const found = findName(whole, ctx);
       name = found?.name ?? null;
@@ -811,7 +837,7 @@ export function parseBookingText(input: string, ctx: ParseContext): RuleParse {
       serviceText: menuHit ? null : (labeled.service ?? null),
       staffId: core.staffId,
       memo: labeled.memo ?? "",
-      channel: /네이버|naver|N\s*예약|스마트\s*플레이스/i.test(text) ? "naver" : "other",
+      channel: /네이버|naver|N\s*예약|스마트\s*플레이스/i.test(text) ? "naver" : /카카오|카톡/.test(text) ? "kakao" : "other",
       unsure: [...unsure],
       note,
     };

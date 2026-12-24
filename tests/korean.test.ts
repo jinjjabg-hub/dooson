@@ -179,6 +179,48 @@ describe("붙여넣기", () => {
     expect(r.unsure).toEqual([]);
   });
 
+  it("머리말 뒤 같은 줄의 라벨과 라벨 없는 번호", () => {
+    const r = parse(["[네이버 예약] 예약자: 강예린 / 010-5555-0166", "이용일시: 2026.12.29.(화) 오전 11:00", "상품: 속눈썹 펌"].join("\n"));
+    expect(r).toMatchObject({
+      format: "labeled",
+      name: "강예린",
+      phone: "01055550166",
+      date: "2026-12-29",
+      time: "11:00",
+      service: "속눈썹 펌",
+      channel: "naver",
+    });
+    expect(r.unsure).toEqual([]);
+  });
+
+  it("카카오 예약 알림: 한 줄에 라벨 여러 개", () => {
+    const r = parse("[카카오톡 예약하기] 이름 : 강예린, 전화번호 : 010-5555-0166, 예약일시 : 12월 29일 오전 11시, 시술 : 속눈썹 펌");
+    expect(r).toMatchObject({
+      format: "labeled",
+      name: "강예린",
+      phone: "01055550166",
+      date: "2026-12-29",
+      time: "11:00",
+      service: "속눈썹 펌",
+      channel: "kakao",
+    });
+  });
+
+  it("문자: 라벨은 이름·번호만, 날짜는 문장에서", () => {
+    const r = parse(["[Web발신]", "성함: 강예린님", "연락처: 01055550166", "12월 29일 화요일 오전 11시 속눈썹 펌 예약 부탁드려요"].join("\n"));
+    expect(r).toMatchObject({ name: "강예린", phone: "01055550166", date: "2026-12-29", time: "11:00", service: "속눈썹 펌" });
+  });
+
+  it("라벨 낱말은 이름이 되지 않는다", () => {
+    const r = parse("예약자: 강예린 / 010-5555-0166");
+    expect(r).toMatchObject({ name: "강예린", phone: "01055550166" });
+    expect(r.memo).toBe("");
+    // 이름 칸이 비어 있어도 라벨을 이름으로 쓰지 않는다
+    const empty = parse("[네이버 예약] 예약자: / 연락처: 010-5555-0166\n이용일시: 12월 29일 오전 11시");
+    expect(empty.name).not.toBe("예약자");
+    expect(empty.name).not.toBe("연락처");
+  });
+
   it("카카오톡 PC 대화: 마지막에 정한 시간을 쓴다", () => {
     const r = parse(
       [

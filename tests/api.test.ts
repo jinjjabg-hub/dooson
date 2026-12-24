@@ -75,6 +75,24 @@ describe("가입과 로그인", () => {
 });
 
 describe("말로 예약 → 확인 → 확정", () => {
+  it("붙여넣은 네이버 알림도 초안으로만 만든다", async () => {
+    const t = testServer();
+    const { owner, boot } = await withShop(t);
+    const text = "[네이버 예약] 예약자: 강예린 / 010-5555-0166\n이용일시: 2026.12.29.(화) 오전 11:00\n상품: 속눈썹 펌";
+    const draft = await owner.post("/api/parse", { source: "paste", text });
+    expect(draft.status).toBe(200);
+    expect(draft.body).toMatchObject({
+      status: "draft",
+      customerName: "강예린",
+      customerPhone: "01055550166",
+      startAt: "2026-12-29T11:00",
+      menuItemId: menuId(boot, "속눈썹 펌"),
+      channel: "naver",
+    });
+    const today = await owner.get("/api/today");
+    expect(today.body.pending.map((r: any) => r.id)).toContain(draft.body.id);
+  });
+
   it("초안을 만들고 확정하면 고객이 생기고 원문은 지운다", async () => {
     const t = testServer();
     const { owner, boot } = await withShop(t);
