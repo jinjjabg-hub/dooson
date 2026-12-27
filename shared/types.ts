@@ -272,7 +272,8 @@ export interface MessageLog {
   toPhone: string;
   body: string;
   msgType: "SMS" | "LMS";
-  status: "sent" | "failed";
+  /** test: 시험 상태라 실제로는 보내지 않음 */
+  status: "sent" | "failed" | "test";
   costWon: number;
   error: string | null;
   createdAt: string;

@@ -738,12 +738,21 @@ function finishDateTime(
   return { date, time };
 }
 
+/** 새 예약이 아니라 있던 예약을 취소하거나 바꾸는 말인지. 이런 말은 바로 확정하지 않는다. */
+export function changeTalk(input: string): "cancel" | "change" | null {
+  const text = normalizeText(input);
+  if (/취소|캔슬|(^|\s)(못|안)\s*(온대|온다|오신|오겠|올\s|간대|간다|가겠|(와|가)(요|서|\s|$))/.test(text)) return "cancel";
+  if (/변경|바꿔|바꾸|바꿀|바꾼|바뀌|바뀐|옮겨|옮기|옮길|옮긴|미뤄|미루|미룰|미룬|당겨|당기|당길|당긴|연기/.test(text)) return "change";
+  return null;
+}
+
 export function parseBookingText(input: string, ctx: ParseContext): RuleParse {
   const text = normalizeText(input).trim();
   const unsure = new Set<ParseField>();
   let note: string | null = null;
-  if (/취소/.test(text)) note = "취소 요청 같아요. 해당 예약을 찾아 취소해 주세요.";
-  else if (/(변경|바꿔|바꾸|옮겨|미뤄|당겨)/.test(text)) note = "시간 변경 요청 같아요. 기존 예약이 있으면 그 예약을 고쳐 주세요.";
+  const talk = changeTalk(text);
+  if (talk === "cancel") note = "취소 요청 같아요. 해당 예약을 찾아 취소해 주세요.";
+  else if (talk === "change") note = "시간 변경 요청 같아요. 기존 예약이 있으면 그 예약을 고쳐 주세요.";
 
   // 1) 카카오톡 대화
   const kakao = parseKakao(text);

@@ -1,6 +1,7 @@
 // 로그인과 처음 샵 만들기.
 
 import { useEffect, useState } from "react";
+import { resumePush } from "../lib/push.ts";
 import { api, errorText } from "../lib/api.ts";
 import { BrandMark, Icon } from "../components/Icon.tsx";
 import { Field, Group, Loading, Notice } from "../components/ui.tsx";
@@ -55,6 +56,7 @@ function Login({ onDone, onSetup }: { onDone: () => void; onSetup?: () => void }
     setError(null);
     try {
       await api("/auth/login", { body: { login, password } });
+      void resumePush().catch(() => {});
       onDone();
     } catch (err) {
       setError(errorText(err));

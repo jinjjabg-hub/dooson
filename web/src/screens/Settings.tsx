@@ -557,12 +557,13 @@ function SmsSettings() {
   const test = useAction();
   const dirty = sender !== (s.smsSender ? phoneKo(s.smsSender) : "") || tpl !== s.confirmTemplate;
   const month = app.today.slice(0, 7);
-  const log = useData<{ items: MessageLog[]; count: number; sentCount: number; totalCostWon: number }>(`/messages?month=${month}`);
+  const log = useData<{ items: MessageLog[]; count: number; sentCount: number; testCount: number; totalCostWon: number }>(`/messages?month=${month}`);
 
   const sendTest = async () => {
-    const res = await test.run(() => api<{ ok: boolean; error?: string }>("/sms/test", { body: { to } }));
+    const res = await test.run(() => api<{ ok: boolean; test?: boolean; error?: string }>("/sms/test", { body: { to } }));
     if (!res) return;
-    if (res.ok) app.toast("시험 문자를 보냈어요.");
+    if (res.test) app.toast("시험 상태라 문자가 나가지 않았어요. 솔라피를 연결하면 보내져요.", "error");
+    else if (res.ok) app.toast("시험 문자를 보냈어요.");
     else app.toast(res.error ?? "보내지 못했어요.", "error");
     log.reload();
   };
@@ -616,9 +617,15 @@ function SmsSettings() {
                 <div className="k">보낸 문자</div>
               </div>
               <div className="stat">
-                <div className="v">{log.data.count - log.data.sentCount}</div>
+                <div className="v">{log.data.count - log.data.sentCount - log.data.testCount}</div>
                 <div className="k">실패</div>
               </div>
+              {log.data.testCount > 0 && (
+                <div className="stat">
+                  <div className="v">{log.data.testCount}</div>
+                  <div className="k">시험(안 나감)</div>
+                </div>
+              )}
               <div className="stat">
                 <div className="v">{won(log.data.totalCostWon)}</div>
                 <div className="k">요금(부가세 별도)</div>
@@ -635,7 +642,7 @@ function SmsSettings() {
                       <div style={{ fontSize: 14, color: "var(--text-2)" }}>{m.body}</div>
                       {m.error && <div style={{ fontSize: 13, color: "var(--danger)" }}>{m.error}</div>}
                     </div>
-                    <span className={`badge ${m.status === "sent" ? "" : "danger"}`}>{m.status === "sent" ? `${m.costWon}원` : "실패"}</span>
+                    <span className={`badge ${m.status === "sent" ? "" : m.status === "test" ? "warn" : "danger"}`}>{m.status === "sent" ? `${m.costWon}원` : m.status === "test" ? "안 나감" : "실패"}</span>
                   </div>
                 ))}
               </div>

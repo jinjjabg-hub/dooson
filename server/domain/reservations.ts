@@ -216,10 +216,10 @@ function resolveCustomer(deps: Deps, branch: BranchRow, customerId: number | "ne
   return createCustomer(deps, branch.id, { name, phone, source });
 }
 
-export type SmsOutcome = { ok: true } | { ok: false; error: string };
+export type SmsOutcome = { ok: true; test?: true } | { ok: false; error: string };
 
-function smsOutcome(r: SendSmsResult | { ok: false; error: string }): SmsOutcome {
-  return r.ok ? { ok: true } : { ok: false, error: r.error };
+function smsOutcome(r: SendSmsResult): SmsOutcome {
+  return r.ok ? { ok: true, ...(r.test && { test: true as const }) } : { ok: false, error: r.error };
 }
 
 /** 확정·전날 안내 문자를 보낸다. 휴대폰 번호가 없거나 수신 거부한 고객이면 보내지 않는다. */

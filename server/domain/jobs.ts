@@ -36,7 +36,8 @@ export async function sendDueReminders(deps: Deps, branch: BranchRow): Promise<n
     // 먼저 'sent'로 표시해 두고 보낸다. 두 번 보내는 일을 막는다.
     if (!claim.run("sent", ts, r.id).changes) continue;
     const res = await sendBookingSms(deps, branch, r, "reminder");
-    if (res.ok) sent++;
+    if (res.ok && !res.test) sent++;
+    else if (res.ok) mark.run("skipped", r.id);
     else mark.run(res.messageId === null ? "skipped" : "failed", r.id);
   }
   if (rows.length) deps.events.bump(branch.id);

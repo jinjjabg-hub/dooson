@@ -172,8 +172,8 @@ export function apiRoutes(deps: Deps, limiter: RateLimiter): Hono<AppEnv> {
   api.get("/sync", (c) => c.json({ version: deps.events.version(c.get("branch").id), today: branchNow(deps, c.get("branch")).date }));
 
   api.post("/me/password", async (c) => {
-    const body = await readJson(c, z.object({ current: z.string().max(200), next: z.string().max(200) }));
-    await changePassword(deps, c.get("user"), body.current, body.next);
+    const body = await readJson(c, z.object({ current: z.string().max(200), next: z.string().max(200), pushEndpoint: z.string().max(1000).optional() }));
+    await changePassword(deps, c.get("user"), body.current, body.next, { sessionToken: getCookie(c, SESSION_COOKIE), pushEndpoint: body.pushEndpoint });
     return c.json({ ok: true });
   });
 
@@ -590,7 +590,7 @@ export function apiRoutes(deps: Deps, limiter: RateLimiter): Hono<AppEnv> {
         password: z.string().max(200).optional(),
       }),
     );
-    return c.json(toStaff(await updateStaff(deps, c.get("user"), intParam(c, "id"), body), true));
+    return c.json(toStaff(await updateStaff(deps, c.get("user"), intParam(c, "id"), body, { sessionToken: getCookie(c, SESSION_COOKIE) }), true));
   });
 
   api.get("/excluded-numbers", ownerOnly, (c) => c.json(listExcluded(deps, c.get("branch"))));
@@ -618,7 +618,7 @@ export function apiRoutes(deps: Deps, limiter: RateLimiter): Hono<AppEnv> {
     const branch = c.get("branch");
     limit(limiter, `smstest:${branch.id}`, 10, 60 * 60_000);
     const res = await sendSms(deps, branch, { kind: "test", to: body.to, body: `[${branch.name}] 문자 연결 시험이에요. 이 문자가 왔다면 잘 연결된 거예요.` });
-    return c.json(res.ok ? { ok: true } : { ok: false, error: res.error });
+    return c.json(res.ok ? { ok: true, ...(res.test && { test: true }) } : { ok: false, error: res.error });
   });
 
   // ------------------------------------------------------------ 푸시 알림

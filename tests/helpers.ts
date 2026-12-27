@@ -65,9 +65,9 @@ export interface TestServer {
 }
 
 /** 기본 시각: 2026-12-23(수) 14:00 한국 시간 */
-export function testServer(opts: { extractor?: Extractor | null; env?: Record<string, string> } = {}): TestServer {
+export function testServer(opts: { extractor?: Extractor | null; smsTestMode?: boolean; env?: Record<string, string> } = {}): TestServer {
   let now = new Date("2026-12-23T05:00:00Z");
-  const sms = new ConsoleSms({ quiet: true });
+  const sms = new ConsoleSms({ quiet: true, testMode: opts.smsTestMode ?? false });
   const push = new NoopPush();
   const deps: Deps = {
     db: openDb(":memory:"),

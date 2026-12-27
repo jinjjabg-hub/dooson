@@ -15,6 +15,8 @@ export interface ShopView {
   hours: WeekHours;
   url: string;
   webBookingEnabled: boolean;
+  /** 문자가 실제로 나갈 수 있는지 */
+  smsReady: boolean;
 }
 
 export interface ServiceView {
@@ -187,7 +189,7 @@ export function formPage(shop: ShopView, service: ServiceView, date: string, tim
         <div class="hp" aria-hidden="true"><label>웹사이트<input type="text" name="website" tabindex="-1" autocomplete="off" /></label></div>
         <label for="name">이름</label>
         <input type="text" id="name" name="name" value="${values.name}" autocomplete="name" required maxlength="30" />
-        <label for="phone">휴대폰 번호 <span class="hint">예약 안내 문자를 보내 드려요</span></label>
+        <label for="phone">휴대폰 번호 <span class="hint">${shop.smsReady ? "예약 안내 문자를 보내 드려요" : "예약 확인 때문에 연락드릴 수 있어요"}</span></label>
         <input type="tel" id="phone" name="phone" value="${values.phone}" inputmode="numeric" autocomplete="tel" placeholder="010-0000-0000" required maxlength="20" />
         <label for="memo">요청 사항 <span class="hint">없으면 비워 두세요</span></label>
         <textarea id="memo" name="memo" maxlength="300" placeholder="예: 처음 방문이에요">${values.memo}</textarea>

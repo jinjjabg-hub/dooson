@@ -10,6 +10,14 @@ import type { Deps } from "./deps.ts";
 
 export type MessageKind = MessageLog["kind"];
 
+/** 실제로 보내지 않은 시험 기록은 messages.provider가 이 값이다. */
+const TEST_PROVIDER = "console";
+
+/** 이 샵의 문자가 정말로 나갈 수 있는지(시험 상태가 아니고 발신번호가 있음) */
+export function smsReady(deps: Deps, branch: BranchRow): boolean {
+  return !deps.sms.testMode && !!smsSenderOf(deps.config, branch);
+}
+
 export interface SendSmsInput {
   kind: MessageKind;
   to: string;
@@ -18,7 +26,7 @@ export interface SendSmsInput {
   reservationId?: number | null;
 }
 
-export type SendSmsResult = { ok: true; messageId: number } | { ok: false; messageId: number | null; error: string };
+export type SendSmsResult = { ok: true; messageId: number; test: boolean } | { ok: false; messageId: number | null; error: string };
 
 export async function sendSms(deps: Deps, branch: BranchRow, input: SendSmsInput): Promise<SendSmsResult> {
   const to = normalizePhone(input.to);
@@ -48,14 +56,14 @@ export async function sendSms(deps: Deps, branch: BranchRow, input: SendSmsInput
         body,
         msgType,
         result.ok ? "sent" : "failed",
-        deps.sms.name,
+        deps.sms.testMode ? TEST_PROVIDER : deps.sms.name,
         result.ok ? result.providerId : null,
         result.ok ? null : result.error,
-        result.ok ? smsCostWon(body) : 0,
+        result.ok && !deps.sms.testMode ? smsCostWon(body) : 0,
         deps.now().toISOString(),
       ).lastInsertRowid,
   );
-  return result.ok ? { ok: true, messageId } : { ok: false, messageId, error: result.error };
+  return result.ok ? { ok: true, messageId, test: deps.sms.testMode } : { ok: false, messageId, error: result.error };
 }
 
 interface MessageRow {
@@ -65,9 +73,14 @@ interface MessageRow {
   body: string;
   msg_type: "SMS" | "LMS";
   status: "sent" | "failed";
+  provider: string;
   cost_won: number;
   error: string | null;
   created_at: string;
+}
+
+function statusOf(m: MessageRow): MessageLog["status"] {
+  return m.status === "sent" && m.provider === TEST_PROVIDER ? "test" : m.status;
 }
 
 function toLog(m: MessageRow): MessageLog {
@@ -77,15 +90,15 @@ function toLog(m: MessageRow): MessageLog {
     toPhone: m.to_phone,
     body: m.body,
     msgType: m.msg_type,
-    status: m.status,
-    costWon: m.cost_won,
+    status: statusOf(m),
+    costWon: statusOf(m) === "sent" ? m.cost_won : 0,
     error: m.error,
     createdAt: m.created_at,
   };
 }
 
 /** 한 달 치 발송 기록과 합계. month는 'YYYY-MM'(지점 현지 기준). */
-export function monthlyMessages(db: DB, branch: BranchRow, month: string): { items: MessageLog[]; count: number; sentCount: number; totalCostWon: number } {
+export function monthlyMessages(db: DB, branch: BranchRow, month: string): { items: MessageLog[]; count: number; sentCount: number; testCount: number; totalCostWon: number } {
   const from = localToIso(`${month}-01T00:00`, branch.timezone);
   const [y, m] = month.split("-").map(Number);
   const next = m === 12 ? `${y + 1}-01` : `${y}-${String(m + 1).padStart(2, "0")}`;
@@ -93,11 +106,12 @@ export function monthlyMessages(db: DB, branch: BranchRow, month: string): { ite
   const rows = db
     .prepare("SELECT * FROM messages WHERE branch_id = ? AND created_at >= ? AND created_at < ? ORDER BY created_at DESC")
     .all(branch.id, from, to) as MessageRow[];
-  const sent = rows.filter((r) => r.status === "sent");
+  const sent = rows.filter((r) => statusOf(r) === "sent");
   return {
     items: rows.slice(0, 300).map(toLog),
     count: rows.length,
     sentCount: sent.length,
+    testCount: rows.filter((r) => statusOf(r) === "test").length,
     totalCostWon: sent.reduce((s, r) => s + r.cost_won, 0),
   };
 }

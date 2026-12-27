@@ -42,6 +42,25 @@ export async function enablePush(): Promise<void> {
   await api("/push/subscribe", { body: { endpoint: json.endpoint, keys: json.keys } });
 }
 
+async function currentSub(): Promise<PushSubscription | null> {
+  if (!("serviceWorker" in navigator) || !("PushManager" in window)) return null;
+  const reg = await navigator.serviceWorker.getRegistration("/app/");
+  return (await reg?.pushManager.getSubscription()) ?? null;
+}
+
+/** 이 기기의 알림 주소. 비밀번호를 바꿀 때 이 기기의 알림만 남기려고 쓴다. */
+export async function pushEndpoint(): Promise<string | undefined> {
+  return (await currentSub().catch(() => null))?.endpoint;
+}
+
+/** 다시 로그인했을 때: 이 기기에서 켜 둔 알림을 서버에 다시 알린다(비밀번호를 바꾸면 서버에서는 지워진다). */
+export async function resumePush(): Promise<void> {
+  const sub = await currentSub();
+  if (!sub) return;
+  const json = sub.toJSON() as { endpoint: string; keys: { p256dh: string; auth: string } };
+  await api("/push/subscribe", { body: { endpoint: json.endpoint, keys: json.keys } });
+}
+
 export async function disablePush(): Promise<void> {
   const reg = await navigator.serviceWorker.getRegistration("/app/");
   const sub = await reg?.pushManager.getSubscription();
