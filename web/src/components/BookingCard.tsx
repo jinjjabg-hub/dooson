@@ -66,12 +66,15 @@ export function BookingCard({
   prefill,
   onClose,
   onDone,
+  notice,
 }: {
   mode: Mode;
   reservation?: Reservation;
   prefill?: BookingPrefill;
   onClose: () => void;
   onDone?: (r: Reservation | null) => void;
+  /** 카드 맨 위에 보일 안내(예: 바로 넣지 못한 까닭) */
+  notice?: string;
 }) {
   const app = useApp();
   const { boot, today, isOwner, serviceStaff, activeMenu, menuById, toast, refresh, open } = app;
@@ -339,6 +342,13 @@ export function BookingCard({
         </div>
       }
     >
+      {notice && (
+        <div style={{ marginBottom: 12 }}>
+          <Notice kind="warn" icon="alert">
+            {notice}
+          </Notice>
+        </div>
+      )}
       {r && mode === "confirm" && (
         <div className="said">
           <div className="who">

@@ -12,8 +12,9 @@ import { Icon, type IconName } from "../components/Icon.tsx";
 import { ConfirmSheet, ErrorBox, Field, Loading, Notice, ScreenHead, SwitchRow } from "../components/ui.tsx";
 import { Account, ImportExport, MenuSettings, Notifications, StaffSettings } from "./SettingsMore.tsx";
 import { FollowupSettings } from "./SettingsFollowup.tsx";
+import { VoiceSettings } from "./SettingsVoice.tsx";
 
-type SectionId = "shop" | "hours" | "menu" | "booking" | "sms" | "missed" | "reminder" | "followup" | "staff" | "import" | "notify" | "account";
+type SectionId = "shop" | "hours" | "menu" | "booking" | "sms" | "missed" | "reminder" | "followup" | "staff" | "import" | "voice" | "notify" | "account";
 
 const SECTIONS: { id: SectionId; title: string; icon: IconName; owner: boolean }[] = [
   { id: "shop", title: "샵 정보", icon: "store", owner: true },
@@ -26,6 +27,7 @@ const SECTIONS: { id: SectionId; title: string; icon: IconName; owner: boolean }
   { id: "sms", title: "문자 발송·요금", icon: "message", owner: true },
   { id: "staff", title: "직원", icon: "users", owner: true },
   { id: "import", title: "고객 명단 가져오기·내보내기", icon: "upload", owner: true },
+  { id: "voice", title: "말로 부르기 (시리·빅스비)", icon: "mic", owner: false },
   { id: "notify", title: "이 기기 알림", icon: "bell", owner: false },
   { id: "account", title: "내 계정", icon: "user", owner: false },
 ];
@@ -58,9 +60,9 @@ function SettingsHome({ sections }: { sections: typeof SECTIONS }) {
         { title: "샵", ids: ["shop", "hours", "menu", "booking"] },
         { title: "문자", ids: ["missed", "reminder", "followup", "sms"] },
         { title: "사람", ids: ["staff", "import"] },
-        { title: "이 기기", ids: ["notify", "account"] },
+        { title: "이 기기", ids: ["voice", "notify", "account"] },
       ]
-    : [{ title: "이 기기", ids: ["notify", "account"] }];
+    : [{ title: "이 기기", ids: ["voice", "notify", "account"] }];
   return (
     <>
       <ScreenHead title="설정" sub={`${boot.me.name} · ${isOwner ? "원장" : "직원"}`} />
@@ -116,6 +118,7 @@ function SectionPage({ id, title }: { id: SectionId; title: string }) {
     followup: <FollowupSettings />,
     staff: <StaffSettings />,
     import: <ImportExport />,
+    voice: <VoiceSettings />,
     notify: <Notifications />,
     account: <Account />,
   };
@@ -226,7 +229,7 @@ function Hours() {
   );
 }
 
-function CopyBox({ text, label }: { text: string; label: string }) {
+export function CopyBox({ text, label }: { text: string; label: string }) {
   const { toast } = useApp();
   return (
     <div className="code-box">

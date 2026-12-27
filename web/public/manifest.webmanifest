@@ -16,6 +16,7 @@
     { "src": "/app/icons/maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
   ],
   "shortcuts": [
+    { "name": "말로 예약 넣기", "url": "/app/?listen=1" },
     { "name": "예약표", "url": "/app/schedule" },
     { "name": "고객", "url": "/app/customers" }
   ]

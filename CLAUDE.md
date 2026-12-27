@@ -15,7 +15,8 @@
 - 패키지는 진짜 `node`로 실행했을 때와 vitest에서 모듈 모양이 다를 수 있다(`tests/startup.test.ts`가 잡는다). CommonJS 패키지는 `import * as`를 먼저 생각한다.
 - 시각: 예약 시각은 지점 현지 시각 글자 `YYYY-MM-DDTHH:MM`, 기록 시각(`created_at` 등)은 UTC ISO. `shared/time.ts`를 쓴다.
 - 모든 기록에 `branch_id`. 조회는 항상 지점으로 거른다.
-- 말·캡처·붙여넣기로 읽은 예약은 초안(`draft`)으로만 만든다. 사람이 확인 카드에서 확정해야 예약이 된다.
+- 원장·직원이 직접 말한 예약(앱의 말하기, 시리 단축어 `/hooks/voice/:token`)은 `server/domain/quickBook.ts`가 이름·날짜·시간·시술을 모두 확실히 알아듣고, 시간이 비어 있고, 지나지 않았고, 고객이 헷갈리지 않을 때만 바로 확정한다. 하나라도 애매하면 초안(`draft`)으로 남긴다. 바로 넣은 예약은 15분 안에 '고치기'로 초안으로 되돌릴 수 있다.
+- 캡처·붙여넣기(남이 쓴 글)로 읽은 예약은 초안으로만 만든다. 사람이 확인 카드에서 확정해야 예약이 된다.
 - 문장 읽기는 규칙(`server/parse/korean.ts`)이 먼저, 모자란 칸과 이미지만 AI(`server/parse/ai.ts`).
 - 화면 글은 한국어 해요체, 짧고 쉬운 말. 색·간격은 `web/src/styles.css`의 변수만 쓴다(강조색 하나).
 - API 바꾸면 `tests/api.test.ts`에 테스트를 더한다. 테스트 서버는 `tests/helpers.ts`의 `testServer()`(메모리 DB, 시계 조절).

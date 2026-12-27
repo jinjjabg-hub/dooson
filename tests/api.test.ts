@@ -553,6 +553,75 @@ describe("재방문 안내 문자", () => {
   });
 });
 
+describe("손 안 대고 예약 넣기", () => {
+  it("시리 주소로 말을 보내면, 확실한 예약은 바로 예약표에 넣고 읽어 줄 말을 돌려준다", async () => {
+    const t = testServer();
+    const { owner } = await withShop(t);
+    expect((await owner.get("/api/me/voice")).body.url).toBeNull();
+    const url: string = (await owner.post("/api/me/voice", {})).body.url;
+    expect(url).toMatch(/^https:\/\/dooson\.test\/hooks\/voice\/[A-Za-z0-9_-]{20,}$/);
+    const path = url.replace("https://dooson.test", "");
+    const say = async (text: string, init: { json?: boolean } = {}) => {
+      const res = await t.app.request(init.json ? `${path}?format=json` : path, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ text }),
+      });
+      return { status: res.status, body: init.json ? await res.json() : await res.text() };
+    };
+
+    // 다 알아들음 → 바로 확정. 번호가 있으면 확정 문자도 간다.
+    const ok = await say("최유리 010-1234-5678 내일 오후 3시 속눈썹 펌");
+    expect(ok).toEqual({ status: 200, body: "12월 24일 목요일 오후 3시, 최유리 님 속눈썹 펌을 넣었어요. 확정 문자도 보냈어요." });
+    const day = (await owner.get("/api/schedule?from=2026-12-24&to=2026-12-24")).body;
+    const booked = day.reservations.find((r: any) => r.customerName === "최유리");
+    expect(booked).toMatchObject({ status: "confirmed", source: "voice", channel: "phone", startAt: "2026-12-24T15:00" });
+    expect(t.sms.outbox.at(-1)).toMatchObject({ to: "01012345678" });
+
+    // 같은 시간 → 초안으로 남기고 까닭을 말한다
+    const clash = await say("박서연 내일 오후 3시 속눈썹 연장", { json: true });
+    expect(clash.body).toMatchObject({ status: "check", speech: "그 시간에 최유리 님 예약이 있어요. 앱에 넣어 뒀으니 확인해 주세요." });
+    const missing = await say("정하나 금요일 속눈썹 펌");
+    expect(missing.body).toBe("시간을 못 알아들었어요. 앱에 넣어 뒀으니 확인해 주세요.");
+    const drafts = (await owner.get("/api/today")).body.pending.filter((r: any) => r.status === "draft");
+    expect(drafts.map((r: any) => r.customerName).sort()).toEqual(["박서연", "정하나"]);
+
+    // 지난 시간은 넣지 않는다
+    expect((await say("김하늘 오늘 오전 10시 속눈썹 펌")).body).toContain("이미 지난 시간이에요");
+
+    // 주소를 새로 만들면 옛 주소는 못 쓴다
+    await owner.post("/api/me/voice", {});
+    expect((await say("한소희 내일 오전 11시 속눈썹 펌")).status).toBe(404);
+  });
+
+  it("같은 이름 고객이 둘이면 바로 넣지 않고, 한 명이면 그 고객으로 넣는다", async () => {
+    const t = testServer();
+    const { owner } = await withShop(t);
+    await owner.post("/api/customers", { name: "김민지", phone: "010-1111-2222" });
+    const one = await owner.post("/api/quick-book", { text: "김민지 내일 오전 11시 속눈썹 펌" });
+    expect(one.body.status).toBe("booked");
+    expect(one.body.reservation.customerPhone).toBe("01011112222");
+    await owner.post("/api/customers", { name: "김민지", phone: "010-3333-4444" });
+    const two = await owner.post("/api/quick-book", { text: "김민지 내일 오후 5시 속눈썹 펌" });
+    expect(two.body).toMatchObject({ status: "check", reasons: ["김민지 님이 여러 명이에요"] });
+  });
+
+  it("바로 넣은 예약은 15분 안에 고치기로 초안으로 되돌린다", async () => {
+    const t = testServer();
+    const { owner } = await withShop(t);
+    const a = await owner.post("/api/quick-book", { text: "한소희 내일 오전 11시 속눈썹 펌" });
+    expect(a.body.status).toBe("booked");
+    const back = await owner.post(`/api/quick-book/${a.body.reservation.id}/revert`, {});
+    expect(back.body).toMatchObject({ status: "draft", customerName: "한소희" });
+    const b = await owner.post("/api/quick-book", { text: "한소희 내일 오후 1시 속눈썹 펌" });
+    t.setNow("2026-12-23T05:16:00Z");
+    expect((await owner.post(`/api/quick-book/${b.body.reservation.id}/revert`, {})).status).toBe(409);
+    // 말로 넣지 않은 예약(직접 넣기)은 되돌리지 못한다
+    const manual = await owner.post("/api/reservations", booking({ name: "직접손님", date: "2026-12-26", time: "11:00", serviceName: "상담" }));
+    expect((await owner.post(`/api/quick-book/${manual.body.reservation.id}/revert`, {})).status).toBe(409);
+  });
+});
+
 describe("고객 명단 가져오기", () => {
   it("엑셀식 CSV(EUC-KR)를 읽고, 다시 가져와도 중복이 생기지 않는다", async () => {
     const t = testServer();
