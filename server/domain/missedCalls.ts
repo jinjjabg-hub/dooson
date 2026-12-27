@@ -14,6 +14,7 @@ import { dayRangeIso, sendSms } from "./messaging.ts";
 export type SmsResult =
   | "sent"
   | "failed"
+  | "test"
   | "skipped_not_mobile"
   | "skipped_excluded"
   | "skipped_daily"
@@ -25,6 +26,7 @@ export type SmsResult =
 export const SMS_RESULT_LABEL: Record<SmsResult, string> = {
   sent: "예약 링크 문자 보냄",
   failed: "문자 실패",
+  test: "시험 상태라 문자는 안 나감",
   skipped_not_mobile: "휴대폰이 아니라 안 보냄",
   skipped_excluded: "제외 번호라 안 보냄",
   skipped_daily: "오늘 이미 보내서 안 보냄",
@@ -151,7 +153,7 @@ async function decideAndSend(
   if (!manual) {
     const { from } = dayRangeIso(branch, branchNow(deps, branch).date);
     const sentToday = deps.db
-      .prepare("SELECT 1 FROM messages WHERE branch_id = ? AND to_phone = ? AND kind = 'missed_call' AND status = 'sent' AND created_at >= ?")
+      .prepare("SELECT 1 FROM messages WHERE branch_id = ? AND to_phone = ? AND kind = 'missed_call' AND status = 'sent' AND provider <> 'console' AND created_at >= ?")
       .get(branch.id, phone, from);
     if (sentToday) return { result: "skipped_daily", messageId: null };
   }
@@ -161,7 +163,7 @@ async function decideAndSend(
     매장번호: shopPhoneText(deps.config, branch),
   });
   const sent = await sendSms(deps, branch, { kind: "missed_call", to: phone, body, customerId });
-  return { result: sent.ok ? "sent" : "failed", messageId: sent.messageId };
+  return { result: !sent.ok ? "failed" : sent.test ? "test" : "sent", messageId: sent.messageId };
 }
 
 export function setMissedCallStatus(deps: Deps, branch: BranchRow, id: number, status: "open" | "done"): MissedCall {

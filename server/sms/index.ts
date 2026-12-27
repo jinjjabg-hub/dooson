@@ -14,19 +14,24 @@ export type SmsSendResult = { ok: true; providerId: string | null } | { ok: fals
 
 export interface SmsProvider {
   readonly name: string;
+  /** 실제로는 보내지 않는 시험 상태인지. 이때는 화면 어디에서도 보냈다고 말하지 않는다. */
+  readonly testMode: boolean;
   send(msg: SmsMessage): Promise<SmsSendResult>;
 }
 
-/** 실제로 보내지 않고 기록만 한다. 개발과 테스트용. */
+/** 실제로 보내지 않고 기록만 한다. 개발과 테스트용. testMode: false는 자동 테스트에서 진짜로 보낸 것처럼 굴 때만 쓴다. */
 export class ConsoleSms implements SmsProvider {
-  readonly name = "console";
+  readonly name: string;
   readonly outbox: SmsMessage[] = [];
+  readonly testMode: boolean;
   private quiet: boolean;
   /** 다음 발송을 실패로 만들고 싶을 때(테스트) 오류 문구를 넣는다. */
   failNext: string | null = null;
 
-  constructor(opts: { quiet?: boolean } = {}) {
+  constructor(opts: { quiet?: boolean; testMode?: boolean } = {}) {
     this.quiet = !!opts.quiet;
+    this.testMode = opts.testMode ?? true;
+    this.name = this.testMode ? "console" : "fake";
   }
 
   async send(msg: SmsMessage): Promise<SmsSendResult> {
@@ -45,6 +50,7 @@ const SOLAPI_SEND_URL = "https://api.solapi.com/messages/v4/send-many/fast";
 
 export class SolapiSms implements SmsProvider {
   readonly name = "solapi";
+  readonly testMode = false;
   private apiKey: string;
   private apiSecret: string;
   private fetchImpl: typeof fetch;
@@ -99,5 +105,6 @@ export function createSmsProvider(cfg: Config["sms"]): SmsProvider {
     }
     return new SolapiSms(cfg.solapiApiKey, cfg.solapiApiSecret);
   }
-  return new ConsoleSms();
+  // 운영 서버 기록에는 손님 번호와 문자 내용을 남기지 않는다.
+  return new ConsoleSms({ quiet: process.env.NODE_ENV === "production" });
 }

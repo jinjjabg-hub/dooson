@@ -249,13 +249,14 @@ export function BookingCard({
       sendSms: smsPossible && f.sendSms,
     };
     const res = await run(() =>
-      api<{ reservation: Reservation; sms: { ok: true } | { ok: false; error: string } | null }>(
+      api<{ reservation: Reservation; sms: { ok: true; test?: true } | { ok: false; error: string } | null }>(
         mode === "new" ? "/reservations" : `/reservations/${r!.id}/confirm`,
         { body },
       ),
     );
     if (!res) return;
-    toast(res.sms?.ok ? "예약을 확정하고 문자를 보냈어요." : mode === "new" ? "예약을 넣었어요." : "예약을 확정했어요.");
+    const booked = mode === "new" ? "예약을 넣었어요." : "예약을 확정했어요.";
+    toast(res.sms?.ok ? (res.sms.test ? `${booked} 문자는 시험 상태라 안 나갔어요.` : "예약을 확정하고 문자를 보냈어요.") : booked);
     if (res.sms && !res.sms.ok) toast(`문자는 못 보냈어요: ${res.sms.error}`, "error");
     refresh();
     onDone?.(res.reservation);

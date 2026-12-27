@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { addPeriod } from "../server/domain/followups.ts";
 import { purgeExpired, runJobs } from "../server/domain/jobs.ts";
+import { resetPassword } from "../server/domain/users.ts";
 import type { AiResult, Extractor } from "../server/parse/ai.ts";
 import { menuId, OWNER, testServer, withShop, type Client } from "./helpers.ts";
 
@@ -553,6 +554,95 @@ describe("재방문 안내 문자", () => {
   });
 });
 
+describe("비밀번호를 바꾸면 접속을 끊는다", () => {
+  const sub = (n: number) => ({ endpoint: `https://push.test/${n}`, keys: { p256dh: "a", auth: "b" } });
+  const setup = async () => {
+    const t = testServer();
+    const { owner } = await withShop(t);
+    const other = t.client();
+    await other.post("/api/auth/login", { login: OWNER.login, password: OWNER.password });
+    await owner.post("/api/push/subscribe", sub(1));
+    await other.post("/api/push/subscribe", sub(2));
+    const voicePath = new URL((await owner.post("/api/me/voice", {})).body.url).pathname;
+    const say = async () => (await t.app.request(voicePath, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ text: "한소희" }) })).status;
+    const endpoints = () => (t.deps.db.prepare("SELECT endpoint FROM push_subscriptions").all() as { endpoint: string }[]).map((x) => x.endpoint);
+    return { t, owner, other, say, endpoints };
+  };
+
+  it("내 비밀번호: 지금 기기만 남기고 다른 기기, 시리 주소, 다른 기기 알림을 끊는다", async () => {
+    const { owner, other, say, endpoints } = await setup();
+    // 지금 비밀번호가 틀리면 아무것도 끊지 않는다
+    expect((await owner.post("/api/me/password", { current: "wrongpass1", next: "newpassword1" })).status).toBe(400);
+    expect((await other.get("/api/bootstrap")).status).toBe(200);
+    expect(await say()).toBe(200);
+
+    expect((await owner.post("/api/me/password", { current: OWNER.password, next: "newpassword1", pushEndpoint: sub(1).endpoint })).status).toBe(200);
+    expect((await owner.get("/api/bootstrap")).status).toBe(200);
+    expect((await other.get("/api/bootstrap")).status).toBe(401);
+    expect(await say()).toBe(404);
+    expect(endpoints()).toEqual([sub(1).endpoint]);
+  });
+
+  it("관리 명령으로 바꾸면 모두 끊는다", async () => {
+    const { t, owner, other, say, endpoints } = await setup();
+    expect(await resetPassword(t.deps.db, OWNER.login, "newpassword1")).toBe(true);
+    expect((await owner.get("/api/bootstrap")).status).toBe(401);
+    expect((await other.get("/api/bootstrap")).status).toBe(401);
+    expect(await say()).toBe(404);
+    expect(endpoints()).toEqual([]);
+  });
+
+  it("원장이 직원 비밀번호를 바꾸면 직원만 끊고 원장은 그대로다", async () => {
+    const { t, owner } = await setup();
+    const made = await owner.post("/api/staff", { name: "박수진", login: "staff1", password: "password123" });
+    const staff = t.client();
+    await staff.post("/api/auth/login", { login: "staff1", password: "password123" });
+    const path = new URL((await staff.post("/api/me/voice", {})).body.url).pathname;
+    expect((await owner.patch(`/api/staff/${made.body.id}`, { password: "newpassword1" })).status).toBe(200);
+    expect((await staff.get("/api/bootstrap")).status).toBe(401);
+    expect((await t.app.request(path, { method: "POST" })).status).toBe(404);
+    expect((await owner.get("/api/bootstrap")).status).toBe(200);
+  });
+});
+
+describe("문자 시험 상태", () => {
+  it("보내지 않은 문자를 보냈다고 말하거나 요금으로 세지 않는다", async () => {
+    const t = testServer({ smsTestMode: true });
+    const { owner, boot } = await withShop(t);
+    const m = String(menuId(boot, "속눈썹 펌"));
+    const guest = t.client();
+    const form = await (await guest.raw("GET", `/b/${boot.branch.slug}/book?m=${m}&d=2026-12-24&t=10:00`)).text();
+    expect(form).not.toContain("문자를 보내 드려요");
+    const sent = await guest.form(`/b/${boot.branch.slug}/book`, { m, d: "2026-12-24", t: "10:00", name: "최유리", phone: "010-4444-5555", consent: "1" });
+    const page = await (await guest.raw("GET", sent.headers.get("location")!)).text();
+    expect(page).toContain("샵에서 확인한 뒤 연락드려요");
+    expect(page).not.toContain("문자로 알려");
+
+    const req = (await owner.get("/api/today")).body.pending[0];
+    const confirmed = await owner.post(
+      `/api/reservations/${req.id}/confirm`,
+      booking({ name: "최유리", phone: "01044445555", date: "2026-12-24", time: "10:00", menuItemId: Number(m), sendSms: true }),
+    );
+    expect(confirmed.body.sms).toEqual({ ok: true, test: true });
+    const spoken = await owner.post("/api/quick-book", { text: "한소희 010-1234-5678 내일 오후 3시 속눈썹 펌" });
+    expect(spoken.body.speech).toContain("문자는 시험 상태라 안 나갔어요");
+    expect((await owner.post("/api/sms/test", { to: "01012345678" })).body).toEqual({ ok: true, test: true });
+    expect((await owner.post("/api/missed-calls", { phone: "01077778888", send: true })).body.smsResult).toBe("test");
+
+    // 전날 안내도 '보냄'으로 남기지 않는다
+    t.setNow("2026-12-23T12:00:00Z");
+    await owner.post("/api/reservations", booking({ name: "모레손님", phone: "01099990000", date: "2026-12-25", time: "11:00", menuItemId: Number(m) }));
+    t.setNow("2026-12-24T11:00:00Z");
+    await runJobs(t.deps);
+    const r = t.deps.db.prepare("SELECT reminder_status FROM reservations WHERE customer_name = '모레손님'").get();
+    expect(r).toEqual({ reminder_status: "skipped" });
+
+    const log = (await owner.get("/api/messages?month=2026-12")).body;
+    expect(log).toMatchObject({ sentCount: 0, totalCostWon: 0, count: 5, testCount: 5 });
+    expect(log.items.every((x: any) => x.status === "test" && x.costWon === 0)).toBe(true);
+  });
+});
+
 describe("손 안 대고 예약 넣기", () => {
   it("시리 주소로 말을 보내면, 확실한 예약은 바로 예약표에 넣고 읽어 줄 말을 돌려준다", async () => {
     const t = testServer();
@@ -604,6 +694,39 @@ describe("손 안 대고 예약 넣기", () => {
     await owner.post("/api/customers", { name: "김민지", phone: "010-3333-4444" });
     const two = await owner.post("/api/quick-book", { text: "김민지 내일 오후 5시 속눈썹 펌" });
     expect(two.body).toMatchObject({ status: "check", reasons: ["김민지 님이 여러 명이에요"] });
+  });
+
+  it("취소·변경 이야기는 다 알아들어도 새 예약으로 확정하지 않는다", async () => {
+    const t = testServer();
+    const { owner } = await withShop(t);
+    const cancel = [
+      "박서연 내일 다섯 시 속눈썹 펌 취소해 줘",
+      "이수진 모레 두 시 속눈썹 펌 취소됐어",
+      "김하늘 내일 오전 11시 속눈썹 펌 캔슬",
+      "정하나 내일 오후 1시 속눈썹 펌 못 온대요",
+      "정하나 내일 오후 1시 속눈썹 펌 안 오신대",
+      "정하나 내일 오후 1시 속눈썹 펌 못 와",
+    ];
+    const change = [
+      "최지우 모레 네 시 속눈썹 펌으로 변경",
+      "정하나 모레 다섯 시에서 여섯 시로 속눈썹 펌 옮겨 줘",
+      "한소희 모레 오전 11시 속눈썹 펌으로 미뤄 줘",
+      "한소희 모레 오전 11시로 속눈썹 펌 당겨 달래",
+      "한소희 모레 오전 11시로 속눈썹 펌 바꿔 줘",
+    ];
+    for (const [list, reason] of [
+      [cancel, "예약 취소 이야기 같아요"],
+      [change, "예약 변경 이야기 같아요"],
+    ] as const) {
+      for (const text of list) {
+        const r = await owner.post("/api/quick-book", { text });
+        expect(r.body, text).toMatchObject({ status: "check", reasons: [reason], reservation: { status: "draft" } });
+      }
+    }
+    // 이름에 '안'이 있거나 평범한 예약은 그대로 바로 넣는다
+    for (const text of ["김예안 내일 오후 3시 속눈썹 펌", "안가은 내일 오후 5시 속눈썹 펌", "안온유 모레 오전 10시 속눈썹 펌"]) {
+      expect((await owner.post("/api/quick-book", { text })).body.status, text).toBe("booked");
+    }
   });
 
   it("바로 넣은 예약은 15분 안에 고치기로 초안으로 되돌린다", async () => {

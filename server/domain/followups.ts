@@ -8,9 +8,9 @@ import type { FollowupOverview, FollowupRule, FollowupUnit } from "../../shared/
 import { isMobile } from "../../shared/phone.ts";
 import { followupPeriodText, renderTemplate, wrapAdMessage } from "../../shared/sms.ts";
 import { addDays, formatShortDateKo, isValidDate, splitDateTime } from "../../shared/time.ts";
-import { AD_SEND_FROM, AD_SEND_UNTIL, bookingUrl, branchNow, shopPhoneText, smsSenderOf, type BranchRow } from "./branches.ts";
+import { AD_SEND_FROM, AD_SEND_UNTIL, bookingUrl, branchNow, shopPhoneText, type BranchRow } from "./branches.ts";
 import { AppError, type Deps } from "./deps.ts";
-import { dayRangeIso, sendSms } from "./messaging.ts";
+import { dayRangeIso, sendSms, smsReady } from "./messaging.ts";
 
 /** 기간이 찬 날을 놓쳤을 때(서버가 꺼져 있었거나 보내는 시각 전에 일이 생겼을 때) 며칠까지 늦게 보내는지 */
 const GRACE_DAYS = 7;
@@ -196,7 +196,8 @@ interface VisitRow {
  */
 export async function sendDueFollowups(deps: Deps, branch: BranchRow): Promise<number> {
   const optout = branch.followup_optout.trim();
-  if (!optout || !smsSenderOf(deps.config, branch)) return 0;
+  // 시험 상태에서는 보낸 것으로 기록하지 않는다. 문자를 연결하면 그때부터 보낸다.
+  if (!optout || !smsReady(deps, branch)) return 0;
   const now = branchNow(deps, branch);
   if (now.time < branch.followup_time || now.time < AD_SEND_FROM || now.time >= AD_SEND_UNTIL) return 0;
   const rules = ruleRows(deps, branch.id).filter((r) => r.enabled);

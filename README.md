@@ -99,7 +99,7 @@ docker exec dooson node scripts/admin.ts backup
 | 명령 | 하는 일 |
 |---|---|
 | `list` | 샵·계정·예약 페이지 주소 보기 |
-| `reset-password <아이디> <새비밀번호>` | 원장이 비밀번호를 잊었을 때 |
+| `reset-password <아이디> <새비밀번호>` | 원장이 비밀번호를 잊었을 때. 모든 기기의 로그인과 시리 주소도 끊겨요 |
 | `backup [파일]` | DB 백업(서버가 켜져 있어도 됨). 기본 `data/backup/dooson-날짜.db` |
 | `vapid` | 알림용 공개키 보기 |
 

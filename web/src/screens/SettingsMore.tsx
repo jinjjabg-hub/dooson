@@ -5,7 +5,7 @@ import type { ImportRow, MenuItem, StaffMember } from "../../../shared/types.ts"
 import { api, errorText } from "../lib/api.ts";
 import { durationKo, phoneKo, won } from "../lib/format.ts";
 import { fileToBase64 } from "../lib/image.ts";
-import { disablePush, enablePush, isIos, pushState, type PushState } from "../lib/push.ts";
+import { disablePush, enablePush, isIos, pushEndpoint, pushState, type PushState } from "../lib/push.ts";
 import { useAction, useApp } from "../lib/store.tsx";
 import { Icon } from "../components/Icon.tsx";
 import { Field, Notice, Sheet, SwitchRow } from "../components/ui.tsx";
@@ -207,7 +207,7 @@ function StaffEdit({ s, onClose }: { s?: StaffMember; onClose: () => void }) {
           <input className="input" value={login} autoCapitalize="none" autoComplete="off" onChange={(e) => setLogin(e.target.value)} />
         </Field>
       )}
-      <Field label={s ? "새 비밀번호 (바꿀 때만)" : "비밀번호"} hint="8자 이상. 바꾸면 그 직원의 다른 기기 로그인은 끊겨요.">
+      <Field label={s ? "새 비밀번호 (바꿀 때만)" : "비밀번호"} hint="8자 이상. 바꾸면 그 직원의 로그인과 시리 주소가 끊겨요.">
         <input className="input" type="password" autoComplete="new-password" value={password} onChange={(e) => setPassword(e.target.value)} />
       </Field>
       <div className="field">
@@ -428,11 +428,12 @@ export function Account() {
   const [current, setCurrent] = useState("");
   const [next, setNext] = useState("");
   const change = async () => {
-    const ok = await run(() => api("/me/password", { body: { current, next } }));
+    const endpoint = await pushEndpoint();
+    const ok = await run(() => api("/me/password", { body: { current, next, pushEndpoint: endpoint } }));
     if (!ok) return;
     setCurrent("");
     setNext("");
-    app.toast("비밀번호를 바꿨어요. 다른 기기는 다시 로그인해야 해요.");
+    app.toast("비밀번호를 바꿨어요. 다른 기기는 로그아웃했어요. 시리를 쓰면 주소를 새로 만들어 주세요.");
   };
   const logout = async () => {
     await run(async () => {
@@ -459,7 +460,7 @@ export function Account() {
         <Field label="지금 비밀번호">
           <input className="input" type="password" autoComplete="current-password" value={current} onChange={(e) => setCurrent(e.target.value)} />
         </Field>
-        <Field label="새 비밀번호" hint="8자 이상">
+        <Field label="새 비밀번호" hint="8자 이상. 바꾸면 다른 기기는 로그아웃되고 시리 주소도 끊겨요.">
           <input className="input" type="password" autoComplete="new-password" value={next} onChange={(e) => setNext(e.target.value)} />
         </Field>
         <button className="btn block" disabled={!current || next.length < 8 || busy} onClick={change}>

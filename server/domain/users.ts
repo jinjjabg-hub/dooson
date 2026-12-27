@@ -97,21 +97,37 @@ export function logout(deps: Deps, token: string): void {
   deps.db.prepare("DELETE FROM sessions WHERE id = ?").run(sha256(token));
 }
 
-export async function changePassword(deps: Deps, user: UserRow, current: string, next: string): Promise<void> {
+/** 비밀번호가 바뀌거나 계정이 꺼지면 그 사람으로 들어올 수 있던 길(로그인, 시리 주소, 알림)을 모두 끊는다. 지금 쓰는 기기만 남길 수 있다. */
+export function endAccess(db: DB, userId: number, keep: { sessionToken?: string; pushEndpoint?: string } = {}): void {
+  db.transaction(() => {
+    db.prepare("DELETE FROM sessions WHERE user_id = ? AND id != ?").run(userId, keep.sessionToken ? sha256(keep.sessionToken) : "");
+    db.prepare("UPDATE users SET voice_token = NULL WHERE id = ?").run(userId);
+    db.prepare("DELETE FROM push_subscriptions WHERE user_id = ? AND endpoint != ?").run(userId, keep.pushEndpoint ?? "");
+  })();
+}
+
+export async function changePassword(
+  deps: Deps,
+  user: UserRow,
+  current: string,
+  next: string,
+  keep: { sessionToken?: string; pushEndpoint?: string },
+): Promise<void> {
   if (!(await verifyPassword(current, user.password_hash))) throw new AppError(400, "지금 비밀번호가 맞지 않아요.");
   const err = validatePassword(next);
   if (err) throw new AppError(400, err);
   deps.db.prepare("UPDATE users SET password_hash = ? WHERE id = ?").run(await hashPassword(next), user.id);
+  endAccess(deps.db, user.id, keep);
 }
 
-/** 관리 명령(npm run admin)에서 비밀번호를 잊은 원장의 비밀번호를 바꾼다. 다른 기기의 로그인은 끊는다. */
+/** 관리 명령(npm run admin)에서 비밀번호를 잊은 원장의 비밀번호를 바꾼다. 로그인과 시리 주소는 모두 끊는다. */
 export async function resetPassword(db: DB, loginId: string, next: string): Promise<boolean> {
   const user = db.prepare("SELECT id FROM users WHERE login = ?").get(normalizeLogin(loginId)) as { id: number } | undefined;
   if (!user) return false;
   const err = validatePassword(next);
   if (err) throw new Error(err);
   db.prepare("UPDATE users SET password_hash = ? WHERE id = ?").run(await hashPassword(next), user.id);
-  db.prepare("DELETE FROM sessions WHERE user_id = ?").run(user.id);
+  endAccess(db, user.id);
   return true;
 }
 
@@ -151,7 +167,7 @@ export interface StaffPatch {
   password?: string;
 }
 
-export async function updateStaff(deps: Deps, actor: UserRow, id: number, p: StaffPatch): Promise<UserRow> {
+export async function updateStaff(deps: Deps, actor: UserRow, id: number, p: StaffPatch, keep: { sessionToken?: string } = {}): Promise<UserRow> {
   const target = getUser(deps.db, id);
   if (!target || target.branch_id !== actor.branch_id) throw new AppError(404, "없는 직원이에요.");
   const sets: string[] = [];
@@ -184,9 +200,8 @@ export async function updateStaff(deps: Deps, actor: UserRow, id: number, p: Sta
   }
   if (sets.length) {
     deps.db.prepare(`UPDATE users SET ${sets.join(", ")} WHERE id = ?`).run(...vals, id);
-    // 계정을 끄거나 비밀번호를 바꾸면 그 사람의 로그인을 끊는다.
     if (p.active === false || p.password !== undefined) {
-      deps.db.prepare("DELETE FROM sessions WHERE user_id = ? AND user_id != ?").run(id, actor.id);
+      endAccess(deps.db, id, id === actor.id ? keep : {});
     }
     deps.events.bump(actor.branch_id);
   }

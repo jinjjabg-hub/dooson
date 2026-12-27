@@ -6,6 +6,7 @@ import { branchHours, getBranchBySlug, type BranchRow } from "../domain/branches
 import { availableDays, availableSlots, bookableMenu, cancelRequestByToken, createWebRequest, requestByToken } from "../domain/booking.ts";
 import { AppError, type Deps } from "../domain/deps.ts";
 import { createInquiry } from "../domain/inquiries.ts";
+import { smsReady } from "../domain/messaging.ts";
 import { menuRows } from "../domain/menu.ts";
 import { serviceNameOf } from "../domain/reservationView.ts";
 import { askPage, datePage, formPage, privacyPage, requestPage, shopPage, type ServiceView, type ShopView } from "../views/booking.ts";
@@ -22,6 +23,7 @@ function shopView(deps: Deps, b: BranchRow): ShopView {
     hours: branchHours(b),
     url: `${deps.config.publicUrl}/b/${b.slug}`,
     webBookingEnabled: !!b.web_booking_enabled,
+    smsReady: smsReady(deps, b),
   };
 }
 
@@ -101,7 +103,7 @@ export function publicRoutes(deps: Deps, limiter: RateLimiter): Hono {
         shopView(deps, b),
         c.req.param("token"),
         { status: r.status, serviceName: serviceNameOf(r) ?? "시술", startAt: r.start_at, name: r.c_name ?? "" },
-        !!b.confirm_sms_default,
+        !!b.confirm_sms_default && smsReady(deps, b),
         c.req.query("new") === "1",
         null,
       ),
@@ -122,7 +124,7 @@ export function publicRoutes(deps: Deps, limiter: RateLimiter): Hono {
             shopView(deps, b),
             token,
             { status: r.status, serviceName: serviceNameOf(r) ?? "시술", startAt: r.start_at, name: r.c_name ?? "" },
-            !!b.confirm_sms_default,
+            !!b.confirm_sms_default && smsReady(deps, b),
             false,
             err.message,
           ),

@@ -9,6 +9,7 @@ import { randomToken } from "../lib/crypto.ts";
 import { branchNow, getBranch, type BranchRow } from "./branches.ts";
 import { AppError, type Deps } from "./deps.ts";
 import { overlapsFor } from "./reservationView.ts";
+import { changeTalk } from "../parse/korean.ts";
 import { confirmReservation, createDraft, type SmsOutcome } from "./reservations.ts";
 import type { UserRow } from "./users.ts";
 
@@ -43,8 +44,11 @@ function josa(word: string, withBatchim: string, without: string): string {
 }
 
 /** 초안을 바로 확정해도 되는지 본다. 안 되면 까닭을 말로 돌려준다. */
-function whyNotBook(deps: Deps, branch: BranchRow, r: Reservation): string[] {
+function whyNotBook(deps: Deps, branch: BranchRow, r: Reservation, text: string): string[] {
   const reasons: string[] = [];
+  // 취소·변경을 새 예약으로 확정하면 말과 반대로 된다. 다른 칸을 다 알아들었어도 사람이 본다.
+  const talk = changeTalk(text);
+  if (talk) return [talk === "cancel" ? "예약 취소 이야기 같아요" : "예약 변경 이야기 같아요"];
   const p = r.parse;
   if (!p || p.intent !== "booking") return ["예약인지 알아듣지 못했어요"];
   const missing = p.missing;
@@ -68,7 +72,7 @@ export async function quickBook(deps: Deps, user: UserRow, branch: BranchRow, te
   const t = text.trim();
   if (!t) throw new AppError(400, "예약 내용을 말해 주세요.");
   const draft = await createDraft(deps, user, branch, { source: "voice", text: t });
-  const reasons = whyNotBook(deps, branch, draft);
+  const reasons = whyNotBook(deps, branch, draft, t);
 
   if (!reasons.length) {
     try {
@@ -87,7 +91,7 @@ export async function quickBook(deps: Deps, user: UserRow, branch: BranchRow, te
         sendSms: !!branch.confirm_sms_default && !!draft.customerPhone,
       });
       const service = reservation.serviceName ?? draft.parse?.serviceText ?? "시술";
-      const smsText = sms?.ok ? " 확정 문자도 보냈어요." : "";
+      const smsText = sms?.ok ? (sms.test ? " 문자는 시험 상태라 안 나갔어요." : " 확정 문자도 보냈어요.") : "";
       return {
         status: "booked",
         reservation,
