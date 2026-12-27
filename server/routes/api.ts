@@ -33,6 +33,7 @@ import {
 } from "../domain/customers.ts";
 import { AppError, type Deps } from "../domain/deps.ts";
 import { analyzeRows, commitImport, readTable } from "../domain/importer.ts";
+import { createFollowup, deleteFollowup, followupOverview, previewFollowup, updateFollowup } from "../domain/followups.ts";
 import { listInquiries, setInquiryStatus } from "../domain/inquiries.ts";
 import { createMenuItem, menuRows, reorderMenu, toMenuItem, updateMenuItem } from "../domain/menu.ts";
 import { monthlyMessages, sendSms } from "../domain/messaging.ts";
@@ -432,6 +433,8 @@ export function apiRoutes(deps: Deps, limiter: RateLimiter): Hono<AppEnv> {
         reminderTemplate: z.string().max(2000).optional(),
         confirmSmsDefault: z.boolean().optional(),
         confirmTemplate: z.string().max(2000).optional(),
+        followupTime: z.string().optional(),
+        followupOptout: z.string().max(100).optional(),
       }),
     );
     const branch = c.get("branch");
@@ -460,6 +463,45 @@ export function apiRoutes(deps: Deps, limiter: RateLimiter): Hono<AppEnv> {
       시술: menuRows(deps.db, branch.id, true)[0]?.name ?? "시술",
     });
     return c.json({ text: sample });
+  });
+
+  // ------------------------------------------------------------ 재방문 안내 문자 (원장)
+
+  const followupUnit = z.enum(["day", "week", "month", "year"]);
+  const followupFields = {
+    name: z.string().max(100).optional(),
+    menuIds: z.array(z.number().int().positive()).max(100).optional(),
+    template: z.string().max(2000).optional(),
+    enabled: z.boolean().optional(),
+  };
+
+  api.get("/followups", ownerOnly, (c) => c.json(followupOverview(deps, c.get("branch"))));
+
+  api.post("/followups", ownerOnly, async (c) => {
+    const body = await readJson(
+      c,
+      z.object({ ...followupFields, afterAmount: z.number().int(), afterUnit: followupUnit, template: z.string().max(2000) }),
+    );
+    return c.json(createFollowup(deps, c.get("branch"), body));
+  });
+
+  api.patch("/followups/:id", ownerOnly, async (c) => {
+    const body = await readJson(c, z.object({ ...followupFields, afterAmount: z.number().int().optional(), afterUnit: followupUnit.optional() }));
+    return c.json(updateFollowup(deps, c.get("branch"), intParam(c, "id"), body));
+  });
+
+  api.delete("/followups/:id", ownerOnly, (c) => {
+    deleteFollowup(deps, c.get("branch"), intParam(c, "id"));
+    return c.json({ ok: true });
+  });
+
+  /** 재방문 안내 미리보기: '(광고)'와 수신거부 안내까지 붙인 실제 모양 */
+  api.post("/followups/preview", ownerOnly, async (c) => {
+    const body = await readJson(
+      c,
+      z.object({ template: z.string().max(2000), afterAmount: z.number().int().min(1).max(730), afterUnit: followupUnit, menuId: z.number().int().positive().nullable().default(null) }),
+    );
+    return c.json({ text: previewFollowup(deps, c.get("branch"), body.template, body.afterAmount, body.afterUnit, body.menuId) });
   });
 
   api.post("/menu", ownerOnly, async (c) => {

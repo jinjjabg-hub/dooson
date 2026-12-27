@@ -1,9 +1,10 @@
-// 1분마다 도는 일: 전날 안내 문자, 끝난 예약 완료 처리, 오래된 초안·세션 정리.
+// 1분마다 도는 일: 전날 안내 문자, 재방문 안내 문자, 끝난 예약 완료 처리, 오래된 초안·세션 정리.
 
 import { addDays, localToIso } from "../../shared/time.ts";
 import { allBranches, branchNow, type BranchRow } from "./branches.ts";
 import type { Deps } from "./deps.ts";
 import { deleteCustomer } from "./customers.ts";
+import { sendDueFollowups } from "./followups.ts";
 import { RES_SELECT, type ResRow } from "./reservationView.ts";
 import { sendBookingSms } from "./reservations.ts";
 
@@ -99,6 +100,7 @@ export async function runJobs(deps: Deps): Promise<void> {
     try {
       autoComplete(deps, branch);
       await sendDueReminders(deps, branch);
+      await sendDueFollowups(deps, branch);
     } catch (err) {
       console.error(`[작업] 지점 ${branch.id} 처리 중 오류`, err);
     }

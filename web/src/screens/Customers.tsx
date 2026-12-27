@@ -177,6 +177,7 @@ export function CustomerDetail({ id }: { id: number }) {
             {c.stats.noShows > 0 && <span className="badge danger">노쇼 {c.stats.noShows}</span>}
             {c.stats.cancels > 0 && <span className="badge">취소 {c.stats.cancels}</span>}
             {c.smsOptOut && <span className="badge warn">문자 거부</span>}
+            {!c.smsOptOut && c.adConsent && <span className="badge">광고 동의</span>}
           </div>
         </div>
 
@@ -350,8 +351,17 @@ function EditCustomer({ c, onClose }: { c: Card; onClose: () => void }) {
         <input className="input num" inputMode="tel" value={phone} onChange={(e) => setPhone(e.target.value)} />
       </Field>
       <div className="list">
-        <SwitchRow title="문자 받지 않음" sub="확정·전날 안내 문자를 보내지 않아요." checked={optOut} onChange={setOptOut} />
-        <SwitchRow title="광고 문자 동의" sub="동의한 날짜는 따로 기록해 두세요." checked={ad} onChange={setAd} />
+        <SwitchRow title="문자 받지 않음" sub="어떤 문자도 보내지 않아요." checked={optOut} onChange={setOptOut} />
+        <SwitchRow
+          title="광고 문자 받기"
+          sub={
+            c.adConsent && c.adConsentAt
+              ? `${c.adConsentAt.slice(0, 10).replaceAll("-", ".")}에 동의했어요. 재방문 안내 문자가 가요.`
+              : "손님이 동의했을 때만 켜 주세요. 켜면 재방문 안내 문자가 가요."
+          }
+          checked={ad}
+          onChange={setAd}
+        />
       </div>
     </Sheet>
   );

@@ -33,6 +33,8 @@ export interface BranchRow {
   confirm_sms_default: number;
   confirm_template: string;
   hook_token: string;
+  followup_time: string;
+  followup_optout: string;
   created_at: string;
 }
 
@@ -109,6 +111,8 @@ export function branchSettings(config: Config, b: BranchRow): BranchSettings {
     reminderTemplate: b.reminder_template,
     confirmTemplate: b.confirm_template,
     hookUrl: `${config.publicUrl}/hooks/missed-call/${b.hook_token}`,
+    followupTime: b.followup_time,
+    followupOptout: b.followup_optout,
   };
 }
 
@@ -295,7 +299,13 @@ export interface SettingsPatch {
   reminderTemplate?: string;
   confirmSmsDefault?: boolean;
   confirmTemplate?: string;
+  followupTime?: string;
+  followupOptout?: string;
 }
+
+/** 광고 문자는 밤 9시부터 아침 8시까지 보내지 않는다(정보통신망법 제50조). */
+export const AD_SEND_FROM = "08:00";
+export const AD_SEND_UNTIL = "21:00";
 
 export function validateHours(hours: WeekHours): string | null {
   if (!Array.isArray(hours) || hours.length !== 7) return "요일별 영업시간 7개가 필요해요.";
@@ -368,6 +378,13 @@ export function updateSettings(deps: Deps, branchId: number, p: SettingsPatch): 
   if (p.reminderTemplate !== undefined) set("reminder_template", template(p.reminderTemplate, "전날 안내"));
   if (p.confirmSmsDefault !== undefined) set("confirm_sms_default", p.confirmSmsDefault ? 1 : 0);
   if (p.confirmTemplate !== undefined) set("confirm_template", template(p.confirmTemplate, "확정"));
+  if (p.followupTime !== undefined) {
+    if (!isValidTime(p.followupTime) || p.followupTime < AD_SEND_FROM || p.followupTime >= AD_SEND_UNTIL) {
+      throw new AppError(400, "재방문 안내는 오전 8시부터 저녁 9시 전까지만 보낼 수 있어요.");
+    }
+    set("followup_time", p.followupTime);
+  }
+  if (p.followupOptout !== undefined) set("followup_optout", text(p.followupOptout.trim(), 40, "수신거부 안내"));
 
   if (!sets.length) return;
   deps.db.prepare(`UPDATE branches SET ${sets.join(", ")} WHERE id = ?`).run(...vals, branchId);

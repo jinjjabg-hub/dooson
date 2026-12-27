@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { addPeriod } from "../server/domain/followups.ts";
 import { purgeExpired, runJobs } from "../server/domain/jobs.ts";
 import type { AiResult, Extractor } from "../server/parse/ai.ts";
 import { menuId, OWNER, testServer, withShop, type Client } from "./helpers.ts";
@@ -401,6 +402,154 @@ describe("전날 안내 문자", () => {
     const card = (await owner.get(`/api/customers/${r.body.reservation.customerId}`)).body;
     expect(card.stats.visits).toBe(1);
     expect(card.retouchDue).toEqual({ date: "2027-01-14", serviceName: "속눈썹 연장" });
+  });
+});
+
+describe("재방문 안내 문자", () => {
+  it("기간은 말일을 넘지 않게 더한다", () => {
+    expect(addPeriod("2026-12-24", 3, "month")).toBe("2027-03-24");
+    expect(addPeriod("2027-01-31", 1, "month")).toBe("2027-02-28");
+    expect(addPeriod("2028-02-29", 1, "year")).toBe("2029-02-28");
+    expect(addPeriod("2026-12-24", 2, "week")).toBe("2027-01-07");
+    expect(addPeriod("2027-03-24", -3, "month")).toBe("2026-12-24");
+  });
+
+  it("규칙을 만들고 고치고 지운다. 수신거부 안내 없이는 켤 수 없고, 밤 시간은 고를 수 없다", async () => {
+    const t = testServer();
+    const { owner, boot } = await withShop(t);
+    const m = menuId(boot, "속눈썹 펌");
+    const rule = { menuIds: [m], afterAmount: 3, afterUnit: "month", template: "[{샵이름}] {시술} {기간} 지났어요" };
+
+    expect((await owner.post("/api/followups", rule)).status).toBe(400); // 수신거부 안내가 없다
+    expect((await owner.patch("/api/settings", { followupTime: "21:30" })).status).toBe(400);
+    expect((await owner.patch("/api/settings", { followupTime: "07:59" })).status).toBe(400);
+    const set = await owner.patch("/api/settings", { followupTime: "11:00", followupOptout: "무료거부 080-123-4567" });
+    expect(set.body).toMatchObject({ followupTime: "11:00", followupOptout: "무료거부 080-123-4567" });
+
+    const created = await owner.post("/api/followups", rule);
+    expect(created.status).toBe(200);
+    expect(created.body).toMatchObject({ name: "속눈썹 펌 3개월", menuIds: [m], enabled: true, startDate: "2026-12-23", sentCount: 0 });
+    expect((await owner.post("/api/followups", { ...rule, afterAmount: 40 })).status).toBe(400); // 36개월까지
+    expect((await owner.post("/api/followups", { ...rule, menuIds: [99999] })).status).toBe(400);
+
+    const id = created.body.id;
+    const patched = await owner.patch(`/api/followups/${id}`, { afterAmount: 1, afterUnit: "year", name: "" });
+    expect(patched.body).toMatchObject({ name: "속눈썹 펌 1년", afterAmount: 1, afterUnit: "year" });
+
+    const preview = await owner.post("/api/followups/preview", { template: rule.template, afterAmount: 1, afterUnit: "year", menuId: m });
+    expect(preview.body.text).toBe("(광고)[두손뷰티] 속눈썹 펌 1년 지났어요\n무료거부 080-123-4567");
+
+    const list = (await owner.get("/api/followups")).body;
+    expect(list.rules).toHaveLength(1);
+    expect(list).toMatchObject({ consentCount: 0, customerCount: 0 });
+
+    // 직원은 못 본다
+    const { staff } = await addStaff(owner, t);
+    expect((await staff.get("/api/followups")).status).toBe(403);
+
+    expect((await owner.del(`/api/followups/${id}`)).status).toBe(200);
+    expect((await owner.get("/api/followups")).body.rules).toHaveLength(0);
+  });
+
+  it("기간이 찬 날 보내는 시각에, 광고에 동의하고 다시 오지 않은 손님에게만 한 번 보낸다", async () => {
+    const t = testServer();
+    const { owner, boot } = await withShop(t);
+    const m = menuId(boot, "속눈썹 연장");
+    await owner.patch("/api/settings", { followupOptout: "무료거부 080-123-4567" });
+    await owner.post("/api/followups", {
+      menuIds: [m],
+      afterAmount: 3,
+      afterUnit: "month",
+      template: "[{샵이름}] {고객이름}님, {시술} 받으신 지 {기간} 지났어요.",
+    });
+    // 다른 시술 규칙은 이 손님들에게 해당 없다
+    await owner.post("/api/followups", { menuIds: [menuId(boot, "속눈썹 펌")], afterAmount: 3, afterUnit: "month", template: "펌 안내" });
+
+    // 12/24에 세 손님이 시술을 받는다. 동의: 김민지(보냄), 박서연(다시 예약함). 정하나는 동의 안 함.
+    const a = await owner.post("/api/reservations", booking({ name: "김민지", phone: "010-1000-2000", time: "11:00", menuItemId: m }));
+    const b = await owner.post("/api/reservations", booking({ name: "박서연", phone: "010-3000-4000", time: "13:00", menuItemId: m }));
+    await owner.post("/api/reservations", booking({ name: "정하나", phone: "010-5000-6000", time: "15:00", menuItemId: m }));
+    await owner.patch(`/api/customers/${a.body.reservation.customerId}`, { adConsent: true });
+    await owner.patch(`/api/customers/${b.body.reservation.customerId}`, { adConsent: true });
+    expect((await owner.get("/api/followups")).body).toMatchObject({ consentCount: 2, customerCount: 3 });
+
+    t.setNow("2026-12-24T09:00:00Z"); // 18:00, 모두 끝나 완료로 바뀜
+    await runJobs(t.deps);
+    await owner.post(
+      "/api/reservations",
+      booking({ customerId: b.body.reservation.customerId, name: "박서연", phone: "010-3000-4000", date: "2027-01-20", time: "11:00", menuItemId: m }),
+    );
+    const before = t.sms.outbox.length;
+
+    t.setNow("2027-03-24T01:59:00Z"); // 3/24 10:59, 보내는 시각(11:00) 전
+    await runJobs(t.deps);
+    expect(t.sms.outbox.length).toBe(before);
+
+    t.setNow("2027-03-24T02:00:00Z"); // 11:00
+    await runJobs(t.deps);
+    const sent = t.sms.outbox.slice(before);
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toMatchObject({ to: "01010002000" });
+    expect(sent[0].text).toBe("(광고)[두손뷰티] 김민지님, 속눈썹 연장 받으신 지 3개월 지났어요.\n무료거부 080-123-4567");
+
+    // 다시 돌아도 또 보내지 않는다
+    t.setNow("2027-03-24T02:05:00Z");
+    await runJobs(t.deps);
+    expect(t.sms.outbox.length).toBe(before + 1);
+    // 몇 달이 지나 로그인이 풀렸다. 다시 들어온다.
+    expect((await owner.post("/api/auth/login", { login: OWNER.login, password: OWNER.password })).status).toBe(200);
+    const rules = (await owner.get("/api/followups")).body.rules;
+    expect(rules.find((r: any) => r.menuIds[0] === m).sentCount).toBe(1);
+    const log = (await owner.get("/api/messages?month=2027-03")).body;
+    expect(log.items[0]).toMatchObject({ kind: "followup", status: "sent" });
+
+    // 동의를 거두면 그 뒤로는 안 간다(고객 카드에 동의한 날이 남았다가 지워진다)
+    const card = (await owner.get(`/api/customers/${a.body.reservation.customerId}`)).body;
+    expect(card.adConsentAt).toBe("2026-12-23T05:00:00.000Z");
+    await owner.patch(`/api/customers/${a.body.reservation.customerId}`, { adConsent: false });
+    expect((await owner.get(`/api/customers/${a.body.reservation.customerId}`)).body.adConsentAt).toBeNull();
+  });
+
+  it("밤에는 보내지 않고, 놓친 날은 7일 안에만 늦게 보낸다", async () => {
+    const t = testServer();
+    const { owner, boot } = await withShop(t);
+    const m = menuId(boot, "속눈썹 연장");
+    await owner.patch("/api/settings", { followupOptout: "무료거부 080-123-4567", followupTime: "20:00" });
+    await owner.post("/api/followups", { menuIds: [], afterAmount: 1, afterUnit: "month", template: "안내" });
+    const a = await owner.post("/api/reservations", booking({ name: "김민지", phone: "010-1000-2000", menuItemId: m }));
+    const b = await owner.post("/api/reservations", booking({ name: "박서연", phone: "010-3000-4000", date: "2026-12-26", time: "11:00", menuItemId: m }));
+    for (const r of [a, b]) await owner.patch(`/api/customers/${r.body.reservation.customerId}`, { adConsent: true });
+    t.setNow("2026-12-26T09:00:00Z");
+    await runJobs(t.deps); // 둘 다 완료
+    const before = t.sms.outbox.length;
+
+    // 1/24 21:30: 기간이 찼지만 밤이다
+    t.setNow("2027-01-24T12:30:00Z");
+    await runJobs(t.deps);
+    expect(t.sms.outbox.length).toBe(before);
+
+    // 2/2 20:00: 김민지(1/24 기간 참)는 9일이 지나 보내지 않고, 박서연(1/26)은 7일 안이라 늦게라도 보낸다
+    t.setNow("2027-02-02T11:00:00Z");
+    await runJobs(t.deps);
+    const sent = t.sms.outbox.slice(before);
+    expect(sent.map((x) => x.to)).toEqual(["01030004000"]);
+  });
+
+  it("웹 예약에서 손님이 고른 광고 동의는 확정할 때 고객 카드로 옮겨진다", async () => {
+    const t = testServer();
+    const { owner, boot } = await withShop(t);
+    const slug = boot.branch.slug;
+    const m = menuId(boot, "속눈썹 펌");
+    const form = await (await t.client().raw("GET", `/b/${slug}/book?m=${m}&d=2026-12-24&t=10:00`)).text();
+    expect(form).toContain('name="ad_consent"');
+    const guest = t.client();
+    const res = await guest.form(`/b/${slug}/book`, { m: String(m), d: "2026-12-24", t: "10:00", name: "최유리", phone: "010-4444-5555", consent: "1", ad_consent: "1" });
+    expect(res.status).toBe(303);
+    const req = (await owner.get("/api/today")).body.pending.find((r: any) => r.status === "requested");
+    const confirmed = await owner.post(`/api/reservations/${req.id}/confirm`, booking({ name: "최유리", phone: "01044445555", date: "2026-12-24", time: "10:00", menuItemId: m }));
+    const card = (await owner.get(`/api/customers/${confirmed.body.reservation.customerId}`)).body;
+    expect(card.adConsent).toBe(true);
+    expect(card.adConsentAt).toBe("2026-12-23T05:00:00.000Z");
   });
 });
 

@@ -1223,6 +1223,8 @@ a.row {
   border: 1px solid var(--line-soft);
   font-size: 14px;
   color: var(--text-2);
+  white-space: pre-line;
+  overflow-wrap: anywhere;
 }
 
 .sms-preview .cost {

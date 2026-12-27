@@ -31,6 +31,7 @@ export const TEMPLATE_VARS = [
   { key: "날짜", desc: "예약 날짜, 예: 12/24(목)" },
   { key: "시간", desc: "예약 시간, 예: 오후 3시" },
   { key: "시술", desc: "시술 이름" },
+  { key: "기간", desc: "재방문 안내: 지난 기간, 예: 3개월" },
 ] as const;
 
 export type TemplateVars = Partial<Record<(typeof TEMPLATE_VARS)[number]["key"], string>>;
@@ -53,4 +54,21 @@ export const DEFAULT_TEMPLATES = {
   missedCall: "[{샵이름}] 시술 중이라 전화를 못 받았어요. 예약은 여기서: {예약링크}",
   reminder: "[{샵이름}] 내일 {시간} {시술} 예약 안내드려요. 변경은 {매장번호}",
   confirm: "[{샵이름}] {날짜} {시간} {시술} 예약이 확정되었어요.",
+  followup: "[{샵이름}] {고객이름}님, {시술} 받으신 지 {기간} 지났어요. 예약은 여기서: {예약링크}",
 } as const;
+
+export const FOLLOWUP_UNIT_LABEL = { day: "일", week: "주", month: "개월", year: "년" } as const;
+
+/** '3개월', '1년'처럼 문구에 넣는 기간 */
+export function followupPeriodText(amount: number, unit: keyof typeof FOLLOWUP_UNIT_LABEL): string {
+  return `${amount}${FOLLOWUP_UNIT_LABEL[unit]}`;
+}
+
+/**
+ * 광고 문자 모양으로 감싼다(정보통신망법): 맨 앞 '(광고)', 끝에 무료 수신거부 안내.
+ * 발송과 설정 화면 미리보기가 같은 모양을 쓰도록 여기 둔다.
+ */
+export function wrapAdMessage(body: string, optout: string): string {
+  const b = body.trim();
+  return `(광고)${b}\n${optout.trim()}`;
+}

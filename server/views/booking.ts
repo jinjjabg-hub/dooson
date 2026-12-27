@@ -160,6 +160,8 @@ export interface FormValues {
   name: string;
   phone: string;
   memo: string;
+  /** (선택) 재방문 안내·혜택 문자 수신 동의 */
+  adConsent?: boolean;
 }
 
 export function formPage(shop: ShopView, service: ServiceView, date: string, time: string, values: FormValues, error: string | null): Html {
@@ -192,6 +194,10 @@ export function formPage(shop: ShopView, service: ServiceView, date: string, tim
         <label class="check">
           <input type="checkbox" name="consent" value="1" required />
           <span>예약 확인과 안내 문자를 위해 이름과 휴대폰 번호를 모으고 쓰는 데 동의해요. <a href="/b/${shop.slug}/privacy" target="_blank" rel="noopener">자세히 보기</a></span>
+        </label>
+        <label class="check">
+          <input type="checkbox" name="ad_consent" value="1" ${values.adConsent ? "checked" : ""} />
+          <span>(선택) 다시 올 때가 되면 알려 주는 안내와 혜택 문자를 받을게요. 광고 문자이고, 언제든 거부할 수 있어요.</span>
         </label>
         <p style="margin-top:24px"><button class="btn" type="submit">예약 신청하기</button></p>
         <p class="sub" style="margin-top:8px">샵에서 확인하면 예약이 확정돼요.</p>
