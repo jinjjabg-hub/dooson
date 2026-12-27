@@ -16,6 +16,7 @@ export interface UserRow {
   color: string;
   does_service: number;
   active: number;
+  voice_token: string | null;
   created_at: string;
 }
 

@@ -7,6 +7,7 @@ import { navigate, useRoute } from "./lib/router.ts";
 import { AppProvider, useApp, useData } from "./lib/store.tsx";
 import { Icon, type IconName } from "./components/Icon.tsx";
 import { startQuickInput } from "./components/QuickInput.tsx";
+import { listenOnOpen } from "./lib/handsfree.ts";
 import { ErrorBox, Loading } from "./components/ui.tsx";
 import { Auth } from "./screens/Auth.tsx";
 import { CustomerDetail, Customers } from "./screens/Customers.tsx";
@@ -65,7 +66,39 @@ export function App() {
   );
 }
 
+/**
+ * 열자마자 듣기: '?listen=1'로 열었거나(홈 화면 아이콘 길게 누르기 › 말로 예약 넣기),
+ * 이 기기에서 '열면 바로 듣기'를 켰으면 앱을 열거나 다시 앞으로 가져올 때 바로 받아 적기를 시작한다.
+ * "하이 빅스비, 두손 열어줘"만으로 예약을 넣을 수 있게 하려는 것.
+ */
+function useListenOnOpen() {
+  const app = useApp();
+  useEffect(() => {
+    const sheetOpen = () => !!document.querySelector(".sheet");
+    const params = new URLSearchParams(location.search);
+    if (params.get("listen") === "1" || listenOnOpen()) {
+      if (params.has("listen")) {
+        params.delete("listen");
+        history.replaceState(history.state, "", location.pathname + (params.size ? `?${params}` : ""));
+      }
+      if (!sheetOpen()) startQuickInput(app);
+    }
+    let hiddenAt = 0;
+    const onVisible = () => {
+      if (document.visibilityState === "hidden") {
+        hiddenAt = Date.now();
+        return;
+      }
+      if (listenOnOpen() && hiddenAt && Date.now() - hiddenAt > 2000 && !sheetOpen()) startQuickInput(app);
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => document.removeEventListener("visibilitychange", onVisible);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+}
+
 function Shell() {
+  useListenOnOpen();
   const route = useRoute();
   const today = useData<TodayData>("/today");
   const t = today.data;

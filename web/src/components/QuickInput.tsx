@@ -1,8 +1,12 @@
 // 가운데 큰 버튼: 누르자마자 받아 적기를 시작하고, 옆에 캡처·붙여넣기·직접 넣기가 있다.
-// 말을 멈추면 저절로 읽어서 확인 카드를 보여 준다. 그래서 '누르고 말하고 확정' 두 번 누르면 끝난다.
+// 말을 멈추면 저절로 읽는다. 이름·날짜·시간·시술이 모두 확실하고 그 시간이 비어 있으면 바로 예약표에 넣고
+// 소리로 알려 준다(누를 것 없음). 애매하면 까닭과 함께 확인 카드를 보여 준다.
+// 붙여넣기·캡처는 남이 쓴 글이라 늘 확인 카드로 간다.
 
 import { useEffect, useReducer, useRef, useState } from "react";
 import type { Reservation } from "../../../shared/types.ts";
+import { formatDateKo, formatTimeKo, splitDateTime } from "../../../shared/time.ts";
+import { speak } from "../lib/handsfree.ts";
 import { api, errorText } from "../lib/api.ts";
 import { shrinkImage } from "../lib/image.ts";
 import { Dictation } from "../lib/speech.ts";
@@ -12,7 +16,22 @@ import { Icon } from "./Icon.tsx";
 import { Loading, Notice, Sheet } from "./ui.tsx";
 
 type Mode = "voice" | "type" | "paste";
-type Stage = { kind: "input" } | { kind: "reading"; what: string } | { kind: "card"; draft: Reservation } | { kind: "manual" };
+type Stage =
+  | { kind: "input" }
+  | { kind: "reading"; what: string }
+  | { kind: "card"; draft: Reservation; notice?: string }
+  | { kind: "booked"; reservation: Reservation; speech: string }
+  | { kind: "manual" };
+
+interface QuickBookResult {
+  status: "booked" | "check";
+  reservation: Reservation;
+  speech: string;
+  reasons: string[];
+}
+
+/** 바로 넣었다는 화면이 저절로 닫히는 시간 */
+const BOOKED_CLOSE_MS = 8000;
 
 const EXAMPLE = "김민지 내일 세 시 속눈썹 연장";
 
@@ -70,6 +89,14 @@ function QuickInput({ dictation, onClose }: { dictation: Dictation | null; onClo
   async function read(source: "voice" | "paste", body: string) {
     setStage({ kind: "reading", what: body });
     try {
+      if (source === "voice") {
+        const res = await api<QuickBookResult>("/quick-book", { body: { text: body } });
+        app.refresh();
+        speak(res.speech);
+        if (res.status === "booked") setStage({ kind: "booked", reservation: res.reservation, speech: res.speech });
+        else setStage({ kind: "card", draft: res.reservation, notice: `바로 넣지 못했어요: ${res.reasons.join(", ")}` });
+        return;
+      }
       const draft = await api<Reservation>("/parse", { body: { source, text: body } });
       app.refresh();
       setStage({ kind: "card", draft });
@@ -130,7 +157,16 @@ function QuickInput({ dictation, onClose }: { dictation: Dictation | null; onClo
     setMode(next);
   }
 
-  if (stage.kind === "card") return <BookingCard mode="confirm" reservation={stage.draft} onClose={onClose} />;
+  if (stage.kind === "card") return <BookingCard mode="confirm" reservation={stage.draft} notice={stage.notice} onClose={onClose} />;
+  if (stage.kind === "booked")
+    return (
+      <Booked
+        reservation={stage.reservation}
+        speech={stage.speech}
+        onClose={onClose}
+        onFix={(draft) => setStage({ kind: "card", draft, notice: "예약표에서 뺐어요. 고친 뒤 확정해 주세요." })}
+      />
+    );
   if (stage.kind === "manual") return <BookingCard mode="new" onClose={onClose} />;
 
   const listening = d?.state === "listening";
@@ -247,6 +283,65 @@ function QuickInput({ dictation, onClose }: { dictation: Dictation | null; onClo
             if (file) void readImage(file);
           }}
         />
+      </div>
+    </Sheet>
+  );
+}
+
+/** 바로 넣었어요. 몇 초 뒤 저절로 닫히고, 틀렸으면 '고치기'로 되돌린다. */
+function Booked({ reservation: r, speech, onClose, onFix }: { reservation: Reservation; speech: string; onClose: () => void; onFix: (draft: Reservation) => void }) {
+  const app = useApp();
+  const [busy, setBusy] = useState(false);
+  const [left, setLeft] = useState(Math.round(BOOKED_CLOSE_MS / 1000));
+  useEffect(() => {
+    const t = setInterval(() => setLeft((n) => n - 1), 1000);
+    return () => clearInterval(t);
+  }, []);
+  useEffect(() => {
+    if (left <= 0 && !busy) onClose();
+  }, [left, busy, onClose]);
+  const when = r.startAt ? splitDateTime(r.startAt) : null;
+  const fix = async () => {
+    setBusy(true);
+    try {
+      const draft = await api<Reservation>(`/quick-book/${r.id}/revert`, { body: {} });
+      app.refresh();
+      onFix(draft);
+    } catch (err) {
+      app.toast(errorText(err), "error");
+      setBusy(false);
+    }
+  };
+  return (
+    <Sheet
+      title="예약표에 넣었어요"
+      onClose={onClose}
+      footer={
+        <div className="btn-row">
+          <button className="btn big" onClick={fix} disabled={busy}>
+            <Icon name="pencil" /> 고치기
+          </button>
+          <button className="btn big primary" onClick={onClose} disabled={busy}>
+            <Icon name="check" /> 좋아요 {left > 0 && <span className="num">({left})</span>}
+          </button>
+        </div>
+      }
+    >
+      <div className="booked" role="status" aria-live="polite">
+        <div className="booked-check">
+          <Icon name="check" />
+        </div>
+        {when && (
+          <div style={{ fontSize: 22, fontWeight: 700 }}>
+            {formatDateKo(when.date)} {formatTimeKo(when.time)}
+          </div>
+        )}
+        <div style={{ fontSize: 18, marginTop: 4 }}>
+          {r.customerName} · {r.serviceName ?? "시술"}
+        </div>
+        <div className="meta" style={{ marginTop: 12 }}>
+          {speech}
+        </div>
       </div>
     </Sheet>
   );

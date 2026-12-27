@@ -35,6 +35,7 @@ import { AppError, type Deps } from "../domain/deps.ts";
 import { analyzeRows, commitImport, readTable } from "../domain/importer.ts";
 import { createFollowup, deleteFollowup, followupOverview, previewFollowup, updateFollowup } from "../domain/followups.ts";
 import { listInquiries, setInquiryStatus } from "../domain/inquiries.ts";
+import { clearVoiceToken, quickBook, revertQuickBook, rotateVoiceToken, voiceUrl } from "../domain/quickBook.ts";
 import { createMenuItem, menuRows, reorderMenu, toMenuItem, updateMenuItem } from "../domain/menu.ts";
 import { monthlyMessages, sendSms } from "../domain/messaging.ts";
 import { addExcluded, listExcluded, listMissedCalls, recordMissedCall, removeExcluded, setMissedCallStatus } from "../domain/missedCalls.ts";
@@ -192,6 +193,29 @@ export function apiRoutes(deps: Deps, limiter: RateLimiter): Hono<AppEnv> {
     );
     limit(limiter, `parse:${branch.id}`, 300, 60 * 60_000, "한 시간에 입력할 수 있는 횟수를 넘었어요. 잠시 뒤 다시 해 주세요.");
     return c.json(await createDraft(deps, c.get("user"), branch, body));
+  });
+
+  /** 손 안 대고 넣기: 확실하면 바로 확정, 애매하면 초안 */
+  api.post("/quick-book", async (c) => {
+    const branch = c.get("branch");
+    const body = await readJson(c, z.object({ text: z.string().max(1000) }));
+    limit(limiter, `parse:${branch.id}`, 300, 60 * 60_000, "한 시간에 입력할 수 있는 횟수를 넘었어요. 잠시 뒤 다시 해 주세요.");
+    return c.json(await quickBook(deps, c.get("user"), branch, body.text));
+  });
+
+  /** 바로 넣은 예약을 초안으로 되돌린다(고치기) */
+  api.post("/quick-book/:id/revert", (c) => {
+    const branch = c.get("branch");
+    revertQuickBook(deps, c.get("user"), branch, intParam(c, "id"));
+    return c.json(getReservation(deps, branch, intParam(c, "id")));
+  });
+
+  /** 시리 단축어가 부를 내 주소 */
+  api.get("/me/voice", (c) => c.json({ url: voiceUrl(deps, c.get("user")) }));
+  api.post("/me/voice", (c) => c.json({ url: rotateVoiceToken(deps, c.get("user")) }));
+  api.delete("/me/voice", (c) => {
+    clearVoiceToken(deps, c.get("user"));
+    return c.json({ url: null });
   });
 
   // ------------------------------------------------------------ 오늘·예약표·예약
