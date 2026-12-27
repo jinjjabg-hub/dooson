@@ -81,6 +81,8 @@ export interface WebRequestInput {
   name: string;
   phone: string;
   memo: string;
+  /** (선택) 광고 문자 수신 동의. 원장이 확정할 때 고객 카드로 옮긴다. */
+  adConsent?: boolean;
 }
 
 export function createWebRequest(deps: Deps, branch: BranchRow, input: WebRequestInput): { token: string } {
@@ -111,10 +113,23 @@ export function createWebRequest(deps: Deps, branch: BranchRow, input: WebReques
       deps.db
         .prepare(
           `INSERT INTO reservations (branch_id, customer_id, customer_name, customer_phone, menu_item_id, start_at, end_at, status, source, channel,
-             memo, request_token, created_at, updated_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, 'requested', 'web', 'web', ?, ?, ?, ?)`,
+             memo, request_token, ad_consent, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, 'requested', 'web', 'web', ?, ?, ?, ?, ?)`,
         )
-        .run(branch.id, findByPhone(deps.db, branch.id, phone)?.id ?? null, name, phone, item.id, startAt, addMinutes(startAt, item.duration_min), memo, token, ts, ts)
+        .run(
+          branch.id,
+          findByPhone(deps.db, branch.id, phone)?.id ?? null,
+          name,
+          phone,
+          item.id,
+          startAt,
+          addMinutes(startAt, item.duration_min),
+          memo,
+          token,
+          input.adConsent ? 1 : 0,
+          ts,
+          ts,
+        )
         .lastInsertRowid,
     );
   }).immediate();

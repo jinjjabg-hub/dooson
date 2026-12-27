@@ -277,6 +277,12 @@ export async function confirmReservation(
         id,
       ).changes;
     if (!changed) throw new AppError(409, "이미 처리된 예약이에요.");
+    // 웹 신청에서 손님이 직접 고른 광고 문자 동의를 고객 카드로 옮긴다. 이미 동의한 때는 그대로 둔다.
+    if (row.ad_consent) {
+      deps.db
+        .prepare("UPDATE customers SET ad_consent = 1, ad_consent_at = COALESCE(ad_consent_at, ?), updated_at = ? WHERE id = ? AND branch_id = ?")
+        .run(ts, ts, customer.id, branch.id);
+    }
   })();
   return afterBooked(deps, user, branch, id, input.sendSms, row.status === "requested" ? "웹 예약 확정" : "새 예약");
 }

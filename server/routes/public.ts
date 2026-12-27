@@ -77,7 +77,7 @@ export function publicRoutes(deps: Deps, limiter: RateLimiter): Hono {
     const service: ServiceView = { id: item.id, name: item.name, durationMin: item.duration_min, price: item.price };
     const date = field(body, "d");
     const time = field(body, "t");
-    const values = { name: field(body, "name"), phone: field(body, "phone"), memo: field(body, "memo") };
+    const values = { name: field(body, "name"), phone: field(body, "phone"), memo: field(body, "memo"), adConsent: field(body, "ad_consent") === "1" };
     // 숨긴 칸을 채웠으면 자동 프로그램이다. 받은 척하고 넘긴다.
     if (field(body, "website")) return c.redirect(`/b/${b.slug}`, 303);
     const again = (msg: string, status: 400 | 409 | 429 = 400) => c.html(formPage(shopView(deps, b), service, date, time, values, msg), status);

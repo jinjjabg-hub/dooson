@@ -11,8 +11,9 @@ import { useAction, useApp, useData } from "../lib/store.tsx";
 import { Icon, type IconName } from "../components/Icon.tsx";
 import { ConfirmSheet, ErrorBox, Field, Loading, Notice, ScreenHead, SwitchRow } from "../components/ui.tsx";
 import { Account, ImportExport, MenuSettings, Notifications, StaffSettings } from "./SettingsMore.tsx";
+import { FollowupSettings } from "./SettingsFollowup.tsx";
 
-type SectionId = "shop" | "hours" | "menu" | "booking" | "sms" | "missed" | "reminder" | "staff" | "import" | "notify" | "account";
+type SectionId = "shop" | "hours" | "menu" | "booking" | "sms" | "missed" | "reminder" | "followup" | "staff" | "import" | "notify" | "account";
 
 const SECTIONS: { id: SectionId; title: string; icon: IconName; owner: boolean }[] = [
   { id: "shop", title: "샵 정보", icon: "store", owner: true },
@@ -21,6 +22,7 @@ const SECTIONS: { id: SectionId; title: string; icon: IconName; owner: boolean }
   { id: "booking", title: "웹 예약 페이지", icon: "globe", owner: true },
   { id: "missed", title: "부재중 문자", icon: "phoneMissed", owner: true },
   { id: "reminder", title: "전날 안내 문자", icon: "bell", owner: true },
+  { id: "followup", title: "재방문 안내 문자", icon: "clock", owner: true },
   { id: "sms", title: "문자 발송·요금", icon: "message", owner: true },
   { id: "staff", title: "직원", icon: "users", owner: true },
   { id: "import", title: "고객 명단 가져오기·내보내기", icon: "upload", owner: true },
@@ -47,13 +49,14 @@ function SettingsHome({ sections }: { sections: typeof SECTIONS }) {
         booking: s.webBookingEnabled ? "받는 중" : "꺼짐",
         missed: s.missedCallEnabled ? "켜짐" : "꺼짐",
         reminder: s.reminderEnabled ? `켜짐 · ${s.reminderTime}` : "꺼짐",
+        followup: s.followupOptout ? `${s.followupTime}에 보내요` : "수신거부 안내를 넣어야 보낼 수 있어요",
         staff: `${boot.staff.filter((x) => x.active).length}명`,
       }
     : {};
   const groups: { title: string; ids: SectionId[] }[] = isOwner
     ? [
         { title: "샵", ids: ["shop", "hours", "menu", "booking"] },
-        { title: "문자", ids: ["missed", "reminder", "sms"] },
+        { title: "문자", ids: ["missed", "reminder", "followup", "sms"] },
         { title: "사람", ids: ["staff", "import"] },
         { title: "이 기기", ids: ["notify", "account"] },
       ]
@@ -110,6 +113,7 @@ function SectionPage({ id, title }: { id: SectionId; title: string }) {
     sms: <SmsSettings />,
     missed: <MissedCallSettings />,
     reminder: <ReminderSettings />,
+    followup: <FollowupSettings />,
     staff: <StaffSettings />,
     import: <ImportExport />,
     notify: <Notifications />,
@@ -140,7 +144,7 @@ export function useSettings() {
   return { s: app.boot.settings!, save, busy };
 }
 
-function SaveBar({ dirty, busy, onSave }: { dirty: boolean; busy: boolean; onSave: () => void }) {
+export function SaveBar({ dirty, busy, onSave }: { dirty: boolean; busy: boolean; onSave: () => void }) {
   return (
     <div style={{ position: "sticky", bottom: "calc(var(--nav-h) + var(--safe-b) + 12px)", marginTop: 16, zIndex: 5 }}>
       <button className="btn big primary block" disabled={!dirty || busy} onClick={onSave} style={{ boxShadow: dirty ? "var(--shadow-md)" : undefined }}>
@@ -317,13 +321,25 @@ function WebBooking() {
 }
 
 /** 문자 문구 고치기: 넣을 수 있는 값, 실제 미리보기, 길이와 요금 */
-function TemplateEditor({ value, onChange, vars }: { value: string; onChange: (v: string) => void; vars: string[] }) {
+export function TemplateEditor({
+  value,
+  onChange,
+  vars,
+  preview: previewReq,
+}: {
+  value: string;
+  onChange: (v: string) => void;
+  vars: string[];
+  /** 미리보기를 다른 곳에서 받을 때(예: 재방문 안내는 광고 표시까지 붙인 모양) */
+  preview?: { path: string; body: Record<string, unknown> };
+}) {
   const ref = useRef<HTMLTextAreaElement>(null);
   const [preview, setPreview] = useState<string | null>(null);
+  const reqKey = JSON.stringify(previewReq ?? null);
   useEffect(() => {
     const ctrl = new AbortController();
     const t = setTimeout(() => {
-      api<{ text: string }>("/settings/preview", { body: { template: value }, signal: ctrl.signal }).then(
+      api<{ text: string }>(previewReq?.path ?? "/settings/preview", { body: { ...previewReq?.body, template: value }, signal: ctrl.signal }).then(
         (r) => setPreview(r.text),
         () => {},
       );
@@ -332,7 +348,8 @@ function TemplateEditor({ value, onChange, vars }: { value: string; onChange: (v
       clearTimeout(t);
       ctrl.abort();
     };
-  }, [value]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [value, reqKey]);
   const insert = (key: string) => {
     const el = ref.current;
     const token = `{${key}}`;
@@ -350,7 +367,7 @@ function TemplateEditor({ value, onChange, vars }: { value: string; onChange: (v
   const type = smsTypeOf(text);
   return (
     <div className="field">
-      <textarea ref={ref} className="textarea" rows={3} value={value} maxLength={2000} onChange={(e) => onChange(e.target.value)} />
+      <textarea ref={ref} className="textarea" rows={3} value={value} aria-label="보낼 문구" maxLength={2000} onChange={(e) => onChange(e.target.value)} />
       <div className="var-chips">
         {TEMPLATE_VARS.filter((v) => vars.includes(v.key)).map((v) => (
           <button key={v.key} type="button" onClick={() => insert(v.key)} title={v.desc}>
@@ -631,6 +648,7 @@ const KIND_KO: Record<MessageLog["kind"], string> = {
   missed_call: "부재중",
   reminder: "전날 안내",
   confirm: "확정",
+  followup: "재방문 안내",
   manual: "직접",
   test: "시험",
 };

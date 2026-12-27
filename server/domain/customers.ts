@@ -15,6 +15,7 @@ export interface CustomerRow {
   phone: string | null;
   sms_opt_out: number;
   ad_consent: number;
+  ad_consent_at: string | null;
   source: string;
   created_at: string;
   updated_at: string;
@@ -155,7 +156,8 @@ export interface CustomerPatch {
 }
 
 export function updateCustomer(deps: Deps, branchId: number, id: number, p: CustomerPatch): void {
-  if (!getCustomer(deps.db, branchId, id)) throw new AppError(404, "없는 고객이에요.");
+  const current = getCustomer(deps.db, branchId, id);
+  if (!current) throw new AppError(404, "없는 고객이에요.");
   const sets: string[] = [];
   const vals: (string | number | null)[] = [];
   if (p.name !== undefined) {
@@ -174,8 +176,9 @@ export function updateCustomer(deps: Deps, branchId: number, id: number, p: Cust
     vals.push(p.smsOptOut ? 1 : 0);
   }
   if (p.adConsent !== undefined) {
-    sets.push("ad_consent = ?");
-    vals.push(p.adConsent ? 1 : 0);
+    // 동의한 때를 남긴다(언제 동의받았는지 확인할 수 있어야 해요). 이미 동의한 고객은 처음 날짜를 그대로 두고, 끄면 비운다.
+    sets.push("ad_consent = ?", "ad_consent_at = ?");
+    vals.push(p.adConsent ? 1 : 0, p.adConsent ? (current.ad_consent_at ?? deps.now().toISOString()) : null);
   }
   if (!sets.length) return;
   sets.push("updated_at = ?");
@@ -263,6 +266,7 @@ export function customerCard(deps: Deps, branch: BranchRow, id: number): Custome
     phone: c.phone,
     smsOptOut: !!c.sms_opt_out,
     adConsent: !!c.ad_consent,
+    adConsentAt: c.ad_consent_at,
     createdAt: c.created_at,
     notes: notesOf(deps.db, id),
     upcoming: withOverlaps(deps.db, branch.id, upcomingRows),

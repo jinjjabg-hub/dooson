@@ -7,6 +7,8 @@ import { singleProviderId } from "./branches.ts";
 
 export interface ResRow {
   id: number;
+  /** 웹 신청에서 손님이 고른 광고 문자 동의 */
+  ad_consent: number;
   branch_id: number;
   customer_id: number | null;
   customer_name: string | null;

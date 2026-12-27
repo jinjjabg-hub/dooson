@@ -72,6 +72,34 @@ export interface BranchSettings extends BranchInfo {
   reminderTemplate: string;
   confirmTemplate: string;
   hookUrl: string;
+  /** 재방문 안내 문자를 보내는 시각(지점 현지, 08:00~20:59) */
+  followupTime: string;
+  /** 광고 문자 끝에 붙는 무료 수신거부 안내. 비어 있으면 재방문 안내를 보내지 않는다. */
+  followupOptout: string;
+}
+
+export type FollowupUnit = "day" | "week" | "month" | "year";
+
+/** 재방문 안내 규칙: 이 시술을 받고 이만큼 지나면 이 문구를 보낸다. */
+export interface FollowupRule {
+  id: number;
+  name: string;
+  /** 비어 있으면 모든 시술 */
+  menuIds: number[];
+  afterAmount: number;
+  afterUnit: FollowupUnit;
+  template: string;
+  enabled: boolean;
+  /** 이 날 전에 기간이 찬 방문에는 보내지 않는다(지점 현지 날짜). */
+  startDate: string;
+  sentCount: number;
+}
+
+export interface FollowupOverview {
+  rules: FollowupRule[];
+  /** 광고 문자 수신에 동의한 고객 수 */
+  consentCount: number;
+  customerCount: number;
 }
 
 export interface MenuItem {
@@ -228,6 +256,8 @@ export interface CustomerCard {
   phone: string | null;
   smsOptOut: boolean;
   adConsent: boolean;
+  /** 광고 문자 동의를 받은 때(UTC ISO) */
+  adConsentAt: string | null;
   createdAt: string;
   notes: CustomerNote[];
   upcoming: Reservation[];
@@ -238,7 +268,7 @@ export interface CustomerCard {
 
 export interface MessageLog {
   id: number;
-  kind: "missed_call" | "reminder" | "confirm" | "manual" | "test";
+  kind: "missed_call" | "reminder" | "confirm" | "followup" | "manual" | "test";
   toPhone: string;
   body: string;
   msgType: "SMS" | "LMS";
