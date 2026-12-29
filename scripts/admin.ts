@@ -1,6 +1,7 @@
 // 관리 명령.
 //   npm run admin -- list                               샵과 계정 목록
 //   npm run admin -- reset-password <아이디> <새비밀번호>   비밀번호를 잊었을 때
+//   npm run admin -- operator <아이디>                    운영자(가입 코드를 만드는 원장) 바꾸기
 //   npm run admin -- vapid                              푸시 알림 공개키 보기
 //   npm run admin -- backup [파일]                       DB 백업(서버가 켜져 있어도 됨)
 
@@ -47,6 +48,18 @@ switch (cmd) {
     }
     break;
   }
+  case "operator": {
+    const login = (args[0] ?? "").trim().toLowerCase();
+    const user = db.prepare("SELECT id, name FROM users WHERE login = ? AND role = 'owner' AND active = 1").get(login) as { id: number; name: string } | undefined;
+    if (!user) {
+      console.error("그 아이디의 원장을 찾지 못했어요. 사용법: npm run admin -- operator <아이디>");
+      process.exitCode = 1;
+      break;
+    }
+    db.prepare("UPDATE users SET is_operator = (id = ?)").run(user.id);
+    console.log(`이제 ${user.name} 님이 운영자예요. 설정 › 가입 코드가 보여요.`);
+    break;
+  }
   case "vapid": {
     const row = db.prepare("SELECT value FROM app_kv WHERE key = 'vapid'").get() as { value: string } | undefined;
     console.log(row ? `공개키: ${(JSON.parse(row.value) as { publicKey: string }).publicKey}` : "아직 키가 없어요. 서버를 한 번 켜면 만들어져요.");
@@ -60,6 +73,6 @@ switch (cmd) {
     break;
   }
   default:
-    console.log("명령: list | reset-password <아이디> <새비밀번호> | vapid | backup [파일]");
+    console.log("명령: list | reset-password <아이디> <새비밀번호> | operator <아이디> | vapid | backup [파일]");
 }
 db.close();

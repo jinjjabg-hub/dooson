@@ -57,6 +57,12 @@ export const ownerOnly: MiddlewareHandler<AppEnv> = async (c, next) => {
   await next();
 };
 
+/** 서비스 운영자(처음 만든 샵의 원장)만 */
+export const operatorOnly: MiddlewareHandler<AppEnv> = async (c, next) => {
+  if (!c.get("user").is_operator) throw new AppError(403, "운영자만 할 수 있어요.");
+  await next();
+};
+
 /**
  * 다른 사이트가 몰래 요청을 보내지 못하게 한다(CSRF).
  * 바꾸는 요청은 JSON으로만 받고(다른 사이트의 폼은 JSON을 보낼 수 없다), Origin이 있으면 우리 주소여야 한다.

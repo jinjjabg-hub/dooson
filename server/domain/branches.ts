@@ -8,6 +8,7 @@ import { isValidTime, localNow, toMinutes, type LocalNow } from "../../shared/ti
 import { formatPhone, normalizePhone } from "../../shared/phone.ts";
 import { hashPassword, randomToken, shortSlug } from "../lib/crypto.ts";
 import { AppError, type Deps } from "./deps.ts";
+import { headShop, usableCode } from "./signupCodes.ts";
 
 export interface BranchRow {
   id: number;
@@ -211,6 +212,8 @@ export interface CreateShopInput {
   login: string;
   password: string;
   phone?: string | null;
+  /** 운영자가 만든 가입 코드. 첫 샵이나 서버 공용 코드(SIGNUP_CODE)로 만들 때는 없다. */
+  code?: string;
 }
 
 export async function createShop(deps: Deps, input: CreateShopInput): Promise<{ branchId: number; userId: number }> {
@@ -246,12 +249,18 @@ export async function createShop(deps: Deps, input: CreateShopInput): Promise<{ 
   return db.transaction(() => {
     let slug = shortSlug();
     while (db.prepare("SELECT 1 FROM branches WHERE slug = ?").get(slug)) slug = shortSlug();
-    const brandId = Number(db.prepare("INSERT INTO brands (name) VALUES (?)").run(shopName).lastInsertRowid);
+    // 비밀번호를 만드는 사이 다른 샵이 코드를 다 썼을 수 있어 저장할 때 한 번 더 본다.
+    const code = input.code === undefined ? null : usableCode(deps, input.code);
+    if (code === undefined) throw new AppError(403, "가입 코드가 맞지 않거나 기한이 지났어요.");
+    if (code) db.prepare("UPDATE signup_codes SET used_count = used_count + 1 WHERE id = ?").run(code.id);
+    const head = code?.brand_id ? headShop(db, code.brand_id) : undefined;
+    const isFirst = branchCount(db) === 0;
+    const brandId = code?.brand_id ?? Number(db.prepare("INSERT INTO brands (name) VALUES (?)").run(shopName).lastInsertRowid);
     const branchId = Number(
       db
         .prepare(
-          `INSERT INTO branches (brand_id, name, slug, phone, hours_json, missed_call_template, reminder_template, confirm_template, hook_token)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          `INSERT INTO branches (brand_id, name, slug, phone, hours_json, missed_call_template, reminder_template, confirm_template, hook_token, signup_code_id)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         )
         .run(
           brandId,
@@ -263,13 +272,23 @@ export async function createShop(deps: Deps, input: CreateShopInput): Promise<{ 
           DEFAULT_TEMPLATES.reminder,
           DEFAULT_TEMPLATES.confirm,
           randomToken(18),
+          code?.id ?? null,
         ).lastInsertRowid,
     );
     const userId = Number(
       db
-        .prepare("INSERT INTO users (branch_id, role, name, login, password_hash) VALUES (?, 'owner', ?, ?, ?)")
-        .run(branchId, ownerName, login, passwordHash).lastInsertRowid,
+        .prepare("INSERT INTO users (branch_id, role, name, login, password_hash, is_operator) VALUES (?, 'owner', ?, ?, ?, ?)")
+        .run(branchId, ownerName, login, passwordHash, isFirst ? 1 : 0).lastInsertRowid,
     );
+    if (head) {
+      const copied = db
+        .prepare(
+          `INSERT INTO menu_items (branch_id, name, duration_min, price, retouch_days, aliases, web_bookable, sort)
+           SELECT ?, name, duration_min, price, retouch_days, aliases, web_bookable, sort FROM menu_items WHERE branch_id = ? AND active = 1`,
+        )
+        .run(branchId, head.id).changes;
+      if (copied) return { branchId, userId };
+    }
     const insertMenu = db.prepare(
       "INSERT INTO menu_items (branch_id, name, duration_min, retouch_days, aliases, sort) VALUES (?, ?, ?, ?, ?, ?)",
     );

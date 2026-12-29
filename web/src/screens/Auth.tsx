@@ -1,8 +1,9 @@
 // 로그인과 처음 샵 만들기.
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { resumePush } from "../lib/push.ts";
 import { api, errorText } from "../lib/api.ts";
+import { queryParam } from "../lib/router.ts";
 import { BrandMark, Icon } from "../components/Icon.tsx";
 import { Field, Group, Loading, Notice } from "../components/ui.tsx";
 
@@ -20,7 +21,8 @@ export function Auth({ onDone }: { onDone: () => void }) {
     api<AuthState>("/auth/state").then(
       (s) => {
         setState(s);
-        if (s.setupNeeded) setMode("setup");
+        // 가입 링크(?code=)로 열었으면 바로 가입 화면으로
+        if (s.setupNeeded || queryParam("code")) setMode("setup");
       },
       (err) => setError(errorText(err)),
     );
@@ -94,7 +96,27 @@ function Setup({ state, onDone, onLogin }: { state: AuthState; onDone: () => voi
   const [phone, setPhone] = useState("");
   const [login, setLogin] = useState("");
   const [password, setPassword] = useState("");
-  const [code, setCode] = useState("");
+  const [code, setCode] = useState(queryParam("code") ?? "");
+  const [codeError, setCodeError] = useState<string | null>(null);
+  const [brandName, setBrandName] = useState<string | null>(null);
+  const latest = useRef("");
+  const checkCode = async (value: string) => {
+    const v = value.trim();
+    latest.current = v;
+    setCodeError(null);
+    setBrandName(null);
+    if (!v) return;
+    try {
+      const res = await api<{ brandName: string | null }>("/auth/signup-code", { body: { code: v } });
+      if (latest.current === v) setBrandName(res.brandName);
+    } catch (err) {
+      if (latest.current === v) setCodeError(errorText(err));
+    }
+  };
+  useEffect(() => {
+    if (!state.setupNeeded && code) void checkCode(code);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const toggle = (id: string) => setTypes((t) => (t.includes(id) ? t.filter((x) => x !== id) : [...t, id]));
@@ -106,6 +128,8 @@ function Setup({ state, onDone, onLogin }: { state: AuthState; onDone: () => voi
       await api("/auth/signup", {
         body: { shopName, shopTypes: types, ownerName, phone: phone || null, login, password, ...(state.setupNeeded ? {} : { code }) },
       });
+      // 아이폰은 홈 화면에 추가할 때 지금 주소를 저장하므로 다 쓴 코드를 지워 둔다.
+      history.replaceState(history.state, "", location.pathname);
       onDone();
     } catch (err) {
       setError(errorText(err));
@@ -115,11 +139,36 @@ function Setup({ state, onDone, onLogin }: { state: AuthState; onDone: () => voi
   };
   return (
     <form onSubmit={submit}>
-      <p style={{ fontSize: 16, color: "var(--text-2)", marginTop: 0 }}>샵 이름과 하는 시술만 고르면 기본 메뉴를 만들어 드려요. 나중에 다 바꿀 수 있어요.</p>
+      {!state.setupNeeded && (
+        <Field label="가입 코드" hint="두손을 소개해 준 분에게 받은 코드예요." error={codeError}>
+          <input
+            className="input"
+            value={code}
+            autoCapitalize="characters"
+            autoComplete="off"
+            placeholder="예: ABCD-2345"
+            onChange={(e) => {
+              setCode(e.target.value);
+              latest.current = "";
+              setCodeError(null);
+              setBrandName(null);
+            }}
+            onBlur={() => void checkCode(code)}
+          />
+        </Field>
+      )}
+      {brandName && (
+        <div style={{ marginBottom: 16 }}>
+          <Notice kind="ok" icon="store">
+            <strong>{brandName}</strong> 가맹점으로 가입해요. 본점 시술 메뉴가 그대로 들어가고, 나중에 바꿀 수 있어요.
+          </Notice>
+        </div>
+      )}
+      {!brandName && <p style={{ fontSize: 16, color: "var(--text-2)", marginTop: 0 }}>샵 이름과 하는 시술만 고르면 기본 메뉴를 만들어 드려요. 나중에 다 바꿀 수 있어요.</p>}
       <Field label="샵 이름" hint="문자 앞에 [샵 이름]으로 붙어요. 짧을수록 좋아요.">
-        <input className="input" value={shopName} onChange={(e) => setShopName(e.target.value)} placeholder="예: 지은래쉬" />
+        <input className="input" value={shopName} onChange={(e) => setShopName(e.target.value)} placeholder={brandName ? `예: ${brandName} 강남점` : "예: 지은래쉬"} />
       </Field>
-      <Group label="하는 시술 (여러 개 골라도 돼요)">
+      {!brandName && <Group label="하는 시술 (여러 개 골라도 돼요)">
         <div className="chips">
           {state.shopTypes.map((t) => (
             <button key={t.id} type="button" className="chip" aria-pressed={types.includes(t.id)} onClick={() => toggle(t.id)}>
@@ -128,7 +177,7 @@ function Setup({ state, onDone, onLogin }: { state: AuthState; onDone: () => voi
             </button>
           ))}
         </div>
-      </Group>
+      </Group>}
       <Field label="원장님 이름">
         <input className="input" value={ownerName} onChange={(e) => setOwnerName(e.target.value)} />
       </Field>
@@ -141,17 +190,12 @@ function Setup({ state, onDone, onLogin }: { state: AuthState; onDone: () => voi
       <Field label="비밀번호" hint="8자 이상">
         <input className="input" type="password" autoComplete="new-password" value={password} onChange={(e) => setPassword(e.target.value)} />
       </Field>
-      {!state.setupNeeded && (
-        <Field label="가입 코드" hint="서비스 운영자에게 받은 코드">
-          <input className="input" value={code} autoCapitalize="none" onChange={(e) => setCode(e.target.value)} />
-        </Field>
-      )}
       {error && (
         <div style={{ marginBottom: 12 }}>
           <Notice kind="danger" icon="alert">{error}</Notice>
         </div>
       )}
-      <button className="btn big primary block" disabled={busy || !shopName.trim() || !ownerName.trim() || !login.trim() || password.length < 8}>
+      <button className="btn big primary block" disabled={busy || !shopName.trim() || !ownerName.trim() || !login.trim() || password.length < 8 || (!state.setupNeeded && !code.trim())}>
         {busy ? "만드는 중…" : "샵 만들기"}
       </button>
       {onLogin && (

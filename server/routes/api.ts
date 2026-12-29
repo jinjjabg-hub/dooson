@@ -55,11 +55,13 @@ import {
 } from "../domain/reservations.ts";
 import { overlapsFor } from "../domain/reservationView.ts";
 import { changePassword, createStaff, listUsers, login, logout, toMe, toStaff, updateStaff } from "../domain/users.ts";
+import { anyUsableCode, codeOverview, createCode, headShop, stopCode, usableCode } from "../domain/signupCodes.ts";
 import {
   clearSessionCookie,
   clientIp,
   intParam,
   limit,
+  operatorOnly,
   ownerOnly,
   RateLimiter,
   readJson,
@@ -98,13 +100,14 @@ export function apiRoutes(deps: Deps, limiter: RateLimiter): Hono<AppEnv> {
   api.get("/auth/state", (c) =>
     c.json({
       setupNeeded: branchCount(deps.db) === 0,
-      signupOpen: branchCount(deps.db) === 0 || !!deps.config.signupCode,
+      signupOpen: branchCount(deps.db) === 0 || !!deps.config.signupCode || anyUsableCode(deps),
       shopTypes: Object.entries(SHOP_TYPES).map(([id, t]) => ({ id, label: t.label })),
     }),
   );
 
   api.post("/auth/signup", async (c) => {
-    limit(limiter, `signup:${clientIp(c, deps)}`, 5, 60 * 60_000);
+    // 가맹점 교육처럼 한 와이파이에서 여러 샵이 같이 가입할 수 있다.
+    limit(limiter, `signup:${clientIp(c, deps)}`, 20, 60 * 60_000);
     const body = await readJson(
       c,
       z.object({
@@ -118,14 +121,26 @@ export function apiRoutes(deps: Deps, limiter: RateLimiter): Hono<AppEnv> {
       }),
     );
     const firstRun = branchCount(deps.db) === 0;
-    if (!firstRun && (!deps.config.signupCode || body.code !== deps.config.signupCode)) {
-      throw new AppError(403, deps.config.signupCode ? "가입 코드가 맞지 않아요." : "지금은 새 샵을 만들 수 없어요.");
+    const sharedCode = !!deps.config.signupCode && body.code === deps.config.signupCode;
+    if (!firstRun && !sharedCode && !usableCode(deps, body.code ?? "")) {
+      throw new AppError(403, "가입 코드가 맞지 않거나 기한이 지났어요. 코드를 준 분께 확인해 주세요.");
     }
-    const { userId } = await createShop(deps, body);
+    const { userId } = await createShop(deps, { ...body, code: firstRun || sharedCode ? undefined : body.code });
     const result = await login(deps, body.login, body.password);
     if (!result || result.user.id !== userId) throw new Error("가입 직후 로그인 실패");
     setSessionCookie(c, deps, result.token);
     return c.json({ ok: true });
+  });
+
+  /** 가입 화면에서 코드를 넣으면 어느 브랜드의 가맹점인지 미리 보여 준다. */
+  api.post("/auth/signup-code", async (c) => {
+    limit(limiter, `signup-code:${clientIp(c, deps)}`, 60, 60 * 60_000);
+    const body = await readJson(c, z.object({ code: z.string().max(200) }));
+    const code = usableCode(deps, body.code);
+    if (!code && (!deps.config.signupCode || body.code !== deps.config.signupCode)) {
+      throw new AppError(404, "가입 코드가 맞지 않거나 기한이 지났어요. 코드를 준 분께 확인해 주세요.");
+    }
+    return c.json({ brandName: code?.brand_id ? (headShop(deps.db, code.brand_id)?.name ?? null) : null });
   });
 
   api.post("/auth/login", async (c) => {
@@ -170,6 +185,21 @@ export function apiRoutes(deps: Deps, limiter: RateLimiter): Hono<AppEnv> {
   });
 
   api.get("/sync", (c) => c.json({ version: deps.events.version(c.get("branch").id), today: branchNow(deps, c.get("branch")).date }));
+
+  // ------------------------------------------------------------ 가입 코드(운영자)
+
+  api.get("/signup-codes", operatorOnly, (c) => c.json(codeOverview(deps)));
+
+  api.post("/signup-codes", operatorOnly, async (c) => {
+    const body = await readJson(c, z.object({ brandId: z.number().int().positive().nullable(), label: z.string().max(200), maxUses: z.number().int() }));
+    createCode(deps, c.get("user").id, body);
+    return c.json(codeOverview(deps));
+  });
+
+  api.post("/signup-codes/:id/stop", operatorOnly, (c) => {
+    stopCode(deps, intParam(c, "id"));
+    return c.json(codeOverview(deps));
+  });
 
   api.post("/me/password", async (c) => {
     const body = await readJson(c, z.object({ current: z.string().max(200), next: z.string().max(200), pushEndpoint: z.string().max(1000).optional() }));
