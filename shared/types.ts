@@ -41,6 +41,8 @@ export interface Me {
   role: Role;
   login: string;
   color: string;
+  /** 서비스 운영자: 가입 코드를 만들 수 있다 */
+  operator: boolean;
 }
 
 export interface BranchInfo {
@@ -133,6 +135,28 @@ export interface Bootstrap {
   today: string;
   version: number;
   features: { ai: boolean; push: boolean; smsProvider: string };
+}
+
+/** 업체에 주는 가입 코드. 운영자만 본다. */
+export interface SignupCode {
+  id: number;
+  code: string;
+  /** 누르면 코드가 채워진 가입 화면이 열리는 주소 */
+  url: string;
+  label: string;
+  /** 가맹점 코드면 본점 이름, 별개 업체면 null */
+  brandName: string | null;
+  maxUses: number;
+  usedCount: number;
+  expiresAt: string;
+  status: "open" | "used" | "expired" | "stopped";
+  /** 이 코드로 가입한 샵 */
+  shops: string[];
+}
+
+export interface SignupCodeOverview {
+  codes: SignupCode[];
+  brands: { id: number; name: string; shops: string[] }[];
 }
 
 export interface CustomerCandidate {

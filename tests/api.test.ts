@@ -52,6 +52,70 @@ describe("가입과 로그인", () => {
     expect((await t.client().post("/api/auth/signup", { ...OWNER, login: "second", code: "open-sesame" })).status).toBe(200);
   });
 
+  it("운영자가 만든 가맹점 코드로 가입하면 브랜드가 묶이고 본점 메뉴를 받지만 고객은 보이지 않는다", async () => {
+    const t = testServer();
+    const { owner, boot } = await withShop(t);
+    expect(boot.me.operator).toBe(true);
+    await owner.patch(`/api/menu/${menuId(boot, "속눈썹 펌")}`, { price: 66000 });
+    await owner.patch(`/api/menu/${menuId(boot, "헤어라인")}`, { active: false });
+    await owner.post("/api/customers", { name: "김민지", phone: "010-1111-2222" });
+    const brandId = (await owner.get("/api/signup-codes")).body.brands[0].id;
+    const made = (await owner.post("/api/signup-codes", { brandId, label: "강남점", maxUses: 1 })).body.codes[0];
+    expect(made).toMatchObject({ status: "open", brandName: "두손뷰티", url: `https://dooson.test/app/?code=${made.code}` });
+    expect(made.code).toMatch(/^[A-Z0-9]{4}-[A-Z0-9]{4}$/);
+
+    const shop = t.client();
+    expect((await shop.get("/api/auth/state")).body.signupOpen).toBe(true);
+    // 줄표 없이 소문자로 적어도 된다
+    const typed = made.code.toLowerCase().replace("-", " ");
+    expect((await shop.post("/api/auth/signup-code", { code: typed })).body.brandName).toBe("두손뷰티");
+    const join = { ...OWNER, shopName: "두손뷰티 강남점", shopTypes: ["nail"], login: "gangnam", code: typed };
+    expect((await shop.post("/api/auth/signup", join)).status).toBe(200);
+    const b = (await shop.get("/api/bootstrap")).body;
+    expect(b.me.operator).toBe(false);
+    expect(b.menu.find((m: any) => m.name === "속눈썹 펌").price).toBe(66000);
+    expect(b.menu.map((m: any) => m.name)).not.toContain("헤어라인");
+    expect(b.menu.map((m: any) => m.name)).not.toContain("젤네일");
+    expect((await shop.get("/api/customers?q=")).body).toEqual([]);
+    expect((await shop.get("/api/signup-codes")).status).toBe(403);
+    expect((await shop.post("/api/signup-codes", { brandId, label: "x", maxUses: 1 })).status).toBe(403);
+
+    // 한 곳만 쓸 수 있는 코드는 다시 못 쓴다
+    expect((await t.client().post("/api/auth/signup", { ...join, login: "again" })).status).toBe(403);
+    const after = (await owner.get("/api/signup-codes")).body;
+    expect(after.codes[0]).toMatchObject({ status: "used", usedCount: 1, shops: ["두손뷰티 강남점"] });
+    expect(after.brands).toEqual([{ id: brandId, name: "두손뷰티", shops: ["두손뷰티", "두손뷰티 강남점"] }]);
+  });
+
+  it("다른 업체 코드는 별개 브랜드로 가입하고, 실패한 가입은 코드를 쓰지 않는다", async () => {
+    const t = testServer();
+    const { owner } = await withShop(t);
+    const code = (await owner.post("/api/signup-codes", { brandId: null, label: "하나네일", maxUses: 1 })).body.codes[0].code;
+    expect((await t.client().post("/api/auth/signup-code", { code })).body.brandName).toBeNull();
+    const join = { ...OWNER, shopName: "하나네일", shopTypes: ["nail"], code };
+    expect((await t.client().post("/api/auth/signup", join)).status).toBe(409); // 이미 쓰는 아이디
+    // 동시에 두 번 보내도 한 곳만 만들어진다
+    const both = await Promise.all(["hana1", "hana2"].map((login) => t.client().post("/api/auth/signup", { ...join, login })));
+    expect(both.map((r) => r.status).sort()).toEqual([200, 403]);
+    const after = (await owner.get("/api/signup-codes")).body;
+    expect(after.brands.map((b: any) => b.shops)).toEqual([["두손뷰티"], ["하나네일"]]);
+  });
+
+  it("멈추거나 30일이 지난 코드로는 가입할 수 없다", async () => {
+    const t = testServer();
+    const { owner } = await withShop(t);
+    const make = async () => (await owner.post("/api/signup-codes", { brandId: null, label: "업체", maxUses: 5 })).body.codes[0];
+    const tryJoin = async (code: string) => (await t.client().post("/api/auth/signup", { ...OWNER, login: "newbie", code })).status;
+    const stopped = await make();
+    await owner.post(`/api/signup-codes/${stopped.id}/stop`);
+    expect(await tryJoin(stopped.code)).toBe(403);
+    const old = await make();
+    t.setNow("2027-01-22T05:00:01Z");
+    expect(await tryJoin(old.code)).toBe(403);
+    expect((await t.client().post("/api/auth/signup-code", { code: old.code })).status).toBe(404);
+    expect((await t.client().get("/api/auth/state")).body.signupOpen).toBe(false);
+  });
+
   it("비밀번호가 틀리면 401, 로그아웃하면 다시 401", async () => {
     const t = testServer();
     await withShop(t);

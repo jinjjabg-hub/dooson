@@ -12,9 +12,10 @@ import { Icon, type IconName } from "../components/Icon.tsx";
 import { ConfirmSheet, ErrorBox, Field, Loading, Notice, ScreenHead, SwitchRow } from "../components/ui.tsx";
 import { Account, ImportExport, MenuSettings, Notifications, StaffSettings } from "./SettingsMore.tsx";
 import { FollowupSettings } from "./SettingsFollowup.tsx";
+import { SignupCodes } from "./SettingsCodes.tsx";
 import { VoiceSettings } from "./SettingsVoice.tsx";
 
-type SectionId = "shop" | "hours" | "menu" | "booking" | "sms" | "missed" | "reminder" | "followup" | "staff" | "import" | "voice" | "notify" | "account";
+type SectionId = "shop" | "hours" | "menu" | "booking" | "sms" | "missed" | "reminder" | "followup" | "staff" | "import" | "codes" | "voice" | "notify" | "account";
 
 const SECTIONS: { id: SectionId; title: string; icon: IconName; owner: boolean }[] = [
   { id: "shop", title: "샵 정보", icon: "store", owner: true },
@@ -27,14 +28,15 @@ const SECTIONS: { id: SectionId; title: string; icon: IconName; owner: boolean }
   { id: "sms", title: "문자 발송·요금", icon: "message", owner: true },
   { id: "staff", title: "직원", icon: "users", owner: true },
   { id: "import", title: "고객 명단 가져오기·내보내기", icon: "upload", owner: true },
+  { id: "codes", title: "가입 코드", icon: "ticket", owner: true },
   { id: "voice", title: "말로 부르기 (시리·빅스비)", icon: "mic", owner: false },
   { id: "notify", title: "이 기기 알림", icon: "bell", owner: false },
   { id: "account", title: "내 계정", icon: "user", owner: false },
 ];
 
 export function Settings({ section }: { section: string | null }) {
-  const { isOwner } = useApp();
-  const allowed = SECTIONS.filter((s) => isOwner || !s.owner);
+  const { isOwner, boot } = useApp();
+  const allowed = SECTIONS.filter((s) => (isOwner || !s.owner) && (s.id !== "codes" || boot.me.operator));
   const current = allowed.find((s) => s.id === section);
   if (current) return <SectionPage id={current.id} title={current.title} />;
   return <SettingsHome sections={allowed} />;
@@ -52,6 +54,7 @@ function SettingsHome({ sections }: { sections: typeof SECTIONS }) {
         missed: s.missedCallEnabled ? "켜짐" : "꺼짐",
         reminder: s.reminderEnabled ? `켜짐 · ${s.reminderTime}` : "꺼짐",
         followup: s.followupOptout ? `${s.followupTime}에 보내요` : "수신거부 안내를 넣어야 보낼 수 있어요",
+        codes: "가맹점과 다른 업체를 초대해요",
         staff: `${boot.staff.filter((x) => x.active).length}명`,
       }
     : {};
@@ -60,6 +63,7 @@ function SettingsHome({ sections }: { sections: typeof SECTIONS }) {
         { title: "샵", ids: ["shop", "hours", "menu", "booking"] },
         { title: "문자", ids: ["missed", "reminder", "followup", "sms"] },
         { title: "사람", ids: ["staff", "import"] },
+        ...(boot.me.operator ? [{ title: "운영", ids: ["codes"] as SectionId[] }] : []),
         { title: "이 기기", ids: ["voice", "notify", "account"] },
       ]
     : [{ title: "이 기기", ids: ["voice", "notify", "account"] }];
@@ -118,6 +122,7 @@ function SectionPage({ id, title }: { id: SectionId; title: string }) {
     followup: <FollowupSettings />,
     staff: <StaffSettings />,
     import: <ImportExport />,
+    codes: <SignupCodes />,
     voice: <VoiceSettings />,
     notify: <Notifications />,
     account: <Account />,

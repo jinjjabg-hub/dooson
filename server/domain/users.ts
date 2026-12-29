@@ -16,6 +16,7 @@ export interface UserRow {
   color: string;
   does_service: number;
   active: number;
+  is_operator: number;
   voice_token: string | null;
   created_at: string;
 }
@@ -27,7 +28,7 @@ const DAY_MS = 86_400_000;
 export const STAFF_COLORS = ["#c2410c", "#0f766e", "#7c3aed", "#be185d", "#1d4ed8", "#a16207"];
 
 export function toMe(u: UserRow): Me {
-  return { id: u.id, name: u.name, role: u.role, login: u.login, color: u.color };
+  return { id: u.id, name: u.name, role: u.role, login: u.login, color: u.color, operator: !!u.is_operator };
 }
 
 export function toStaff(u: UserRow, withLogin: boolean): StaffMember {
