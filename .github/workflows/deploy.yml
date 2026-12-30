@@ -1,0 +1,63 @@
+# main에 합치면 dooson.fly.dev에 저절로 배포한다.
+# 테스트 → 예약 DB 백업 → 배포 → 확인 순서이고, 하나라도 실패하면 거기서 멈춘다.
+# 필요한 비밀 값: FLY_API_TOKEN (Fly의 dooson 앱 전용 Deploy 토큰)
+name: 배포
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# 한 번에 하나씩만. 진행 중인 배포는 끊지 않는다.
+concurrency:
+  group: deploy
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+
+  deploy:
+    needs: test
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      API: https://api.machines.dev/v1/apps/dooson
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: 예약 DB 백업
+        env:
+          FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+        run: |
+          if [ -z "$FLY_API_TOKEN" ]; then
+            echo "::error::GitHub 비밀 값 FLY_API_TOKEN이 없어요."
+            exit 1
+          fi
+          bash scripts/fly-backup.sh
+
+      - uses: superfly/flyctl-actions/setup-flyctl@ed8efb33836e8b2096c7fd3ba1c8afe303ebbff1 # v1.6
+
+      - name: 배포
+        env:
+          FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+        run: flyctl deploy --remote-only --ha=false
+
+      - name: 켜졌는지 확인
+        run: curl -fsS --retry 10 --retry-delay 5 --retry-all-errors --max-time 30 https://dooson.fly.dev/healthz

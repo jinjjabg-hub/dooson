@@ -23,4 +23,5 @@
 - 문장 읽기는 규칙(`server/parse/korean.ts`)이 먼저, 모자란 칸과 이미지만 AI(`server/parse/ai.ts`).
 - 화면 글은 한국어 해요체, 짧고 쉬운 말. 색·간격은 `web/src/styles.css`의 변수만 쓴다(강조색 하나).
 - API 바꾸면 `tests/api.test.ts`에 테스트를 더한다. 테스트 서버는 `tests/helpers.ts`의 `testServer()`(메모리 DB, 시계 조절).
+- main에 합치면 실제 서버에 바로 배포된다(`.github/workflows/deploy.yml`). 합치기 전에 테스트와 타입 검사를 돌린다.
 - `.env`, `data/`(DB)는 올리지 않는다.

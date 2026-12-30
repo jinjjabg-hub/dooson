@@ -88,6 +88,15 @@ docker run -d --name dooson --restart unless-stopped -p 3000:3000 --env-file .en
 - `SMS_PROVIDER=solapi`, `SOLAPI_API_KEY`, `SOLAPI_API_SECRET`, `SMS_DEFAULT_SENDER`.
 - `ANTHROPIC_API_KEY`(AI를 쓸 때).
 
+### 자동 배포 (dooson.fly.dev)
+
+main에 합치면 `.github/workflows/deploy.yml`이 **테스트 → 예약 DB 백업 → 배포 → 확인**을 차례로 합니다. 하나라도 실패하면 거기서 멈춥니다. 결과는 GitHub의 **Actions** 탭에서 봅니다.
+
+처음 한 번, 그리고 토큰이 만료됐을 때만 할 일:
+
+1. Fly의 dooson 앱 › **Tokens**에서 종류가 **Deploy**인 토큰을 만듭니다.
+2. GitHub 저장소 › **Settings › Secrets and variables › Actions**에 `FLY_API_TOKEN`이라는 이름으로 넣습니다.
+
 서버는 **한 대만** 돌리세요(SQLite). 예약 DB는 `/app/data` 볼륨에 있습니다. 매일 백업해서 서버 밖으로 옮겨 두세요.
 
 ```bash
